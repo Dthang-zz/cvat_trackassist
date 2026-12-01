@@ -68,6 +68,21 @@ def test_count_pilot_identity_is_zero():
     assert r["total"] == 0 and r["kf_removed"] == 0 and r["kf_kept"] > 0
 
 
+def test_count_pilot_crossing_tracks_identity_is_zero():
+    # Hai xe chạy ngược chiều, cắt nhau ở frame ~30 (IoU ≥ 0,5 trong vài frame).
+    # Lỗi cũ: mỗi track cuối bị liên kết với cả hai track nháp → báo khống gộp/tách ID.
+    n = 50
+    a = track_from_dense(1, "car", {f: Box(f, 100 + 10 * f, 400, 220 + 10 * f, 480) for f in range(n)}, n)
+    b = track_from_dense(2, "car", {f: Box(f, 700 - 10 * f, 400, 820 - 10 * f, 480) for f in range(n)}, n)
+    pre = Clip("C01", 1280, 720, n, [sparsify_track(t, n) for t in (a, b)])
+    final = pre.copy()
+    for i, t in enumerate(final.tracks):
+        t.id = 100 + i
+    r = count_pilot(pre, final)
+    assert r["id_merges"] == 0 and r["id_splits"] == 0
+    assert r["total"] == 0 and r["kf_removed"] == 0
+
+
 def test_count_pilot_add_delete_merge_edit():
     full = _line(0, 29)
     pre = Clip(

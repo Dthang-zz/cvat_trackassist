@@ -18,6 +18,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
 from ..schema import Clip, dense_boxes, iou
 
 
@@ -31,21 +34,40 @@ def count_baseline(final: Clip) -> dict:
 
 
 def link_tracks(a: Clip, b: Clip, match_iou: float = 0.5, min_frames: int = 3) -> dict[tuple[int, int], int]:
-    """Số frame hai track (a_id, b_id) cùng có mặt và IoU ≥ ``match_iou``,
-    chỉ giữ cặp ≥ ``min_frames`` (hoặc ≥ nửa độ dài track ngắn hơn nếu track rất ngắn)."""
+    """Số frame mà box của track ``a_id`` được ghép với box của track ``b_id``,
+    chỉ giữ cặp ≥ ``min_frames`` (hoặc ≥ nửa độ dài track ngắn hơn nếu track rất ngắn).
+
+    Ở mỗi frame, box hai bên được ghép **một-một** (Hungarian, cực đại IoU, chỉ
+    nhận cặp IoU ≥ ``match_iou``). Nếu ghép mọi cặp chồng nhau thì hai track đi
+    sát hoặc cắt nhau sẽ bị liên kết chéo và bị đếm khống thành gộp/tách ID.
+    Gộp/tách thật vẫn được phát hiện vì các mảnh nằm ở những frame khác nhau.
+    """
     n = max(a.frames, b.frames)
     da = {t.id: dense_boxes(t, n) for t in a.tracks}
     db = {t.id: dense_boxes(t, n) for t in b.tracks}
+    fa: dict[int, list] = defaultdict(list)
+    fb: dict[int, list] = defaultdict(list)
+    for tid, boxes in da.items():
+        for f, bx in boxes.items():
+            fa[f].append((tid, bx))
+    for tid, boxes in db.items():
+        for f, bx in boxes.items():
+            fb[f].append((tid, bx))
+
+    hits: dict[tuple[int, int], int] = defaultdict(int)
+    for f in fa.keys() & fb.keys():
+        left, right = fa[f], fb[f]
+        m = np.array([[iou(x.xyxy, y.xyxy) for _, y in right] for _, x in left])
+        rows, cols = linear_sum_assignment(m, maximize=True)
+        for r, c in zip(rows, cols):
+            if m[r, c] >= match_iou:
+                hits[(left[r][0], right[c][0])] += 1
+
     out = {}
-    for ia, ba in da.items():
-        for ib, bb in db.items():
-            common = ba.keys() & bb.keys()
-            if not common:
-                continue
-            hits = sum(1 for f in common if iou(ba[f].xyxy, bb[f].xyxy) >= match_iou)
-            need = min(min_frames, max(1, min(len(ba), len(bb)) // 2))
-            if hits >= need:
-                out[(ia, ib)] = hits
+    for (ia, ib), h in hits.items():
+        need = min(min_frames, max(1, min(len(da[ia]), len(db[ib])) // 2))
+        if h >= need:
+            out[(ia, ib)] = h
     return out
 
 
