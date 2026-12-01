@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- W1-08: 2 track viết tay để thử round-trip CVAT (frame 0-49, ảnh 1280x720).
+     car (id 0): keyframe 0, 15; bị che 20-25 (occluded đổi ở 20 và 26); ra khỏi khung từ 40 (outside).
+     pedestrian (id 1): vào ở 5, keyframe 18; biến mất 24-31 (outside); xuất hiện lại 32 trong CÙNG track, keyframe cuối 49. -->
+<annotations>
+  <version>1.1</version>
+  <meta>
+    <task>
+      <name>RT00</name>
+      <size>50</size>
+      <mode>interpolation</mode>
+      <overlap>0</overlap>
+      <start_frame>0</start_frame>
+      <stop_frame>49</stop_frame>
+      <labels>
+        <label><name>pedestrian</name><type>rectangle</type><attributes /></label>
+        <label><name>car</name><type>rectangle</type><attributes /></label>
+      </labels>
+    </task>
+    <original_size><width>1280</width><height>720</height></original_size>
+  </meta>
+  <track id="0" label="car" source="manual">
+    <box frame="0" outside="0" occluded="0" keyframe="1" xtl="100.00" ytl="400.00" xbr="300.00" ybr="520.00" z_order="0" />
+    <box frame="15" outside="0" occluded="0" keyframe="1" xtl="260.00" ytl="410.00" xbr="470.00" ybr="540.00" z_order="0" />
+    <box frame="20" outside="0" occluded="1" keyframe="1" xtl="300.00" ytl="412.00" xbr="515.00" ybr="545.00" z_order="0" />
+    <box frame="26" outside="0" occluded="0" keyframe="1" xtl="360.00" ytl="415.00" xbr="580.00" ybr="550.00" z_order="0" />
+    <box frame="40" outside="1" occluded="0" keyframe="1" xtl="500.00" ytl="420.00" xbr="730.00" ybr="560.00" z_order="0" />
+  </track>
+  <track id="1" label="pedestrian" source="manual">
+    <box frame="5" outside="0" occluded="0" keyframe="1" xtl="900.00" ytl="350.00" xbr="960.00" ybr="500.00" z_order="0" />
+    <box frame="18" outside="0" occluded="0" keyframe="1" xtl="860.00" ytl="352.00" xbr="922.00" ybr="505.00" z_order="0" />
+    <box frame="24" outside="1" occluded="0" keyframe="1" xtl="842.00" ytl="353.00" xbr="905.00" ybr="507.00" z_order="0" />
+    <box frame="32" outside="0" occluded="0" keyframe="1" xtl="800.00" ytl="355.00" xbr="864.00" ybr="512.00" z_order="0" />
+    <box frame="49" outside="0" occluded="0" keyframe="1" xtl="760.00" ytl="360.00" xbr="826.00" ybr="520.00" z_order="0" />
+  </track>
+</annotations>
