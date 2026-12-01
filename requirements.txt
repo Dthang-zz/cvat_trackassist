@@ -1,0 +1,9 @@
+# Lõi (chạy test, demo, eval, report, CVAT). Đã kiểm có wheel cho Python 3.11 và 3.14.
+numpy==2.3.5
+scipy==1.16.3
+pandas==3.1.2
+motmetrics==1.4.0
+PyYAML==6.0.4
+requests==2.34.2
+cvat-sdk==2.82.0
+pytest==9.2.0

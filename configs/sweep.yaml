@@ -1,0 +1,8 @@
+# Lưới dò tham số cho `trackassist sweep`. Khoá dạng "mục.tên".
+# Thay đổi detector.* hoặc tracker.* phải chạy lại tracker (cần ultralytics và ảnh);
+# chỉ refine.* thì dùng lại raw.json đã có.
+grid:
+  tracker.track_buffer: [10, 20, 30]
+  tracker.match_thresh: [0.8, 0.9]
+  refine.filter.min_len: [3, 5, 8]
+  refine.sparsify.iou_thr: [0.6, 0.7, 0.8]

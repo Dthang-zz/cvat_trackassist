@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trackassist"
+version = "0.1.0"
+description = "Track nháp YOLO + ByteTrack cho CVAT và đo công sửa (đề N1-02A)"
+requires-python = ">=3.11"
+readme = "README.md"
+license = { text = "AGPL-3.0-only" }
+
+[project.scripts]
+trackassist = "trackassist.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["trackassist*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

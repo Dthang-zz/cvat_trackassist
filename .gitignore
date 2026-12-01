@@ -1,0 +1,18 @@
+# Dữ liệu BDD100K và đầu ra chạy máy: không lên git
+data/
+runs/
+*.jpg
+*.png
+!report/**/*.png
+*.pt
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+results/*
+!results/.gitkeep
+!results/sessions.csv
+!results/machine.csv
+!results/baseline_vs_pilot.csv
+*.egg-info/

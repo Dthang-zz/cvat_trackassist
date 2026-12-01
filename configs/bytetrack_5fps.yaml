@@ -1,0 +1,5 @@
+# ByteTrack chỉnh cho 5 fps: vật dời xa hơn giữa hai frame nên ngưỡng ghép lỏng hơn.
+tracker:
+  tracker_type: bytetrack
+  track_buffer: 10
+  match_thresh: 0.9

@@ -1,0 +1,4 @@
+# Thêm cho `trackassist track` / `sweep` (YOLO + ByteTrack). Torch bản CPU là đủ cho clip 50 frame.
+ultralytics==8.4.224
+opencv-python==5.1.0.95
+lap==0.5.14
