@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>trackassist</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='11' height='9' rx='1.5' fill='none' stroke='%23ffb020' stroke-width='2'/%3E%3Crect x='11' y='10' width='4' height='4' fill='%23ffb020'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><h1>trackassist</h1><span class="proj">N1-02A</span></div>
+  <nav class="tabs" role="tablist" aria-label="Màn hình">
+    <button role="tab" id="tab-btn-clips" data-tab="clips" aria-controls="tab-clips">Clip</button>
+    <button role="tab" id="tab-btn-timer" data-tab="timer" aria-controls="tab-timer">Bấm giờ<span id="tab-live" class="tab-live" hidden></span></button>
+  </nav>
+  <label class="who">Bạn là <select id="person"><option value="">chọn…</option></select></label>
+</header>
+<div class="env" id="env" aria-live="polite"></div>
+
+<main>
+  <section id="tab-clips" role="tabpanel" aria-labelledby="tab-btn-clips">
+    <div class="toolbar">
+      <p class="hint" id="clips-hint">Đang đọc trạng thái clip…</p>
+      <div class="actions">
+        <button class="btn" data-global="stats" title="trackassist stats">Thống kê nhãn BDD100K</button>
+        <button class="btn" data-global="eval" title="trackassist eval">Đánh giá mọi export</button>
+        <button class="btn" data-global="report" title="trackassist report">Lập báo cáo</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Clip</th><th>Phiên</th><th>Các bước của tool</th><th>Xem</th><th></th></tr></thead>
+        <tbody id="clip-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-timer" role="tabpanel" aria-labelledby="tab-btn-timer" hidden>
+    <div class="timer-grid">
+      <div class="panel" id="timer-left"></div>
+      <div class="clock" id="clock">
+        <div class="clock-session" id="clock-session">Chưa bấm giờ</div>
+        <div class="digits" id="digits" role="timer" aria-live="off">00:00:00</div>
+        <div class="clock-sub" id="clock-sub">Thời gian làm, đã trừ lúc nghỉ.</div>
+        <div class="limit" id="limit" aria-hidden="true"><i></i></div>
+        <div class="limit-scale" aria-hidden="true"><span>0</span><span>30 phút</span><span>60 phút</span></div>
+        <div class="alert" id="clock-alert" hidden></div>
+        <div class="clock-actions" id="clock-actions"></div>
+      </div>
+    </div>
+
+    <h2>Timesheet</h2>
+    <div id="ts-problems"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Clip</th><th>Người</th><th>Điều kiện</th><th>Bắt đầu</th><th>Kết thúc</th><th class="num">Nghỉ (phút)</th><th class="num">Làm (phút)</th><th>Xong</th><th>Ghi chú</th></tr></thead>
+        <tbody id="ts-rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<aside class="job" id="job" hidden aria-label="Việc đang chạy">
+  <div class="job-head">
+    <span class="job-state" id="job-state">đang chạy</span>
+    <strong id="job-title"></strong>
+    <span class="job-time" id="job-time"></span>
+    <button class="btn quiet" id="job-toggle" aria-expanded="true">Thu gọn log</button>
+  </div>
+  <pre id="job-log"></pre>
+</aside>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

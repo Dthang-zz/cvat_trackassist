@@ -6,6 +6,7 @@ paths:
   exports: exports        # file xuất từ CVAT: <clip>_<dieu_kien>_<nguoi>.zip
   results: results
   clips_csv: clips/clips.csv
+  phan_cong: clips/phan_cong.csv   # ai làm phiên nào (bảng Thiết kế thí nghiệm)
   timesheet: logs/timesheet.csv
 
 data:

@@ -76,7 +76,10 @@ def cmd_prepare(args, cfg):
     root = data_root()
     rows = read_clips_csv(cfg)
     if args.clip:
-        rows = [r for r in rows if r["clip_id"] in args.clip]
+        unknown = sorted(set(args.clip) - {r["clip_id"].strip() for r in rows})
+        if unknown:
+            raise SystemExit(f"Không có {', '.join(unknown)} trong {_p(cfg, 'clips_csv')}.")
+        rows = [r for r in rows if r["clip_id"].strip() in args.clip]
     for r in rows:
         cid = r["clip_id"].strip()
         frames = load_video(label_path(root, r["video_id"].strip(), cfg["data"]["split"]))
@@ -161,6 +164,34 @@ def cmd_qc(args, cfg):
         write_review_csv(issues, out / "review.csv")
         write_timeline(pre, issues, out / "timeline.html", title=f"Bản nháp {cid}")
         print(f"{cid}: {len(issues)} chỗ cần xem → {out / 'review.csv'}, {out / 'timeline.html'}")
+
+
+VIZ_STAGES = {"gt": "gt.json", "raw": "raw.json", "cleaned": "stages/cleaned.json", "pre": "pre.json"}
+
+
+def cmd_viz(args, cfg):
+    from .io.cvat_xml import read_cvat_xml
+    from .qc.viz import render_video
+
+    out = clip_dir(cfg, args.clip)
+    # Thiết kế thí nghiệm: không xem GT của clip hiệu chuẩn/đo/đối chứng trước khi xong phiên.
+    if args.stage == "gt" and args.clip[:1] not in ("T", "S") and not args.allow_gt:
+        raise SystemExit(
+            f"{args.clip} là clip hiệu chuẩn/đo/đối chứng: không xem GT trước khi mọi phiên trên clip này xong. "
+            "Đã xong thì thêm --allow-gt."
+        )
+    if args.stage in VIZ_STAGES:
+        src, name = out / VIZ_STAGES[args.stage], args.stage
+    else:
+        src = Path(args.stage)
+        name = src.stem
+    _need(src, "Chạy bước tạo ra file này trước.")
+    clip = read_cvat_xml(src, args.clip) if src.suffix.lower() in (".zip", ".xml") else load_clip(src)
+    images = sorted((out / "images").glob("*.jpg"))
+    if not images:
+        raise SystemExit(f"Không có ảnh trong {out / 'images'}. Chạy `trackassist prepare` trước.")
+    dst = render_video(clip, images, out / f"viz_{name}.mp4", fps=args.fps, title=f"{args.clip} {name}")
+    print(f"{args.clip}: {len(clip.tracks)} track → {dst}")
 
 
 def cmd_cvat(args, cfg):
@@ -330,11 +361,30 @@ def cmd_report(args, cfg):
     res = build_report(
         _p(cfg, "results") / "sessions.csv", _p(cfg, "timesheet"), _p(cfg, "results"), ROOT / "report", cfg["targets"]
     )
-    print(f"{res['pairs']} cặp → report/results.md, report/results.html")
+    print(f"{res['sessions']} phiên, {res['pairs']} cặp baseline–pilot → report/results.md, report/results.html")
     for name, ok in res["checks"]:
         print(f"  {'Đạt' if ok else 'Chưa đạt'}: {name}")
     for p in res["problems"]:
         print(f"  [kiểm lại] {p}")
+
+
+def cmd_ui(args, cfg):
+    import threading
+    import webbrowser
+
+    try:
+        import uvicorn
+
+        from .ui.server import create_app
+    except ImportError as exc:
+        raise SystemExit("Chưa cài fastapi/uvicorn: pip install -r requirements.txt") from exc
+    config_path = str(Path(args.config).resolve()) if args.config else None
+    app = create_app(cfg, config_path)
+    url = f"http://{args.host}:{args.port}"
+    print(f"Giao diện trackassist: {url}  (Ctrl+C để dừng)")
+    if not args.no_browser:
+        threading.Timer(1.0, webbrowser.open, [url]).start()
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
 def cmd_demo(args, cfg):
@@ -401,11 +451,18 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("clip", nargs="+", help="mã clip, ví dụ C01 T01")
         p.set_defaults(func=func)
 
+    p = sub.add_parser("viz", help="vẽ track lên ảnh thành video mp4 (xem lỗi ID bằng mắt)")
+    p.add_argument("clip", help="mã clip, ví dụ T01")
+    p.add_argument("--stage", default="raw", help="gt | raw | cleaned | pre, hoặc đường dẫn file .json / export .zip")
+    p.add_argument("--fps", type=float, default=5.0)
+    p.add_argument("--allow-gt", action="store_true", help="cho xem GT của clip C/K (chỉ khi mọi phiên trên clip đã xong)")
+    p.set_defaults(func=cmd_viz)
+
     p = sub.add_parser("cvat", help="đẩy clip/bản nháp lên CVAT, kéo bản đã sửa về")
     p.add_argument("action", choices=["push", "pull", "roundtrip"])
     p.add_argument("--clip", required=True)
     p.add_argument("--condition", choices=["baseline", "pilot", "doi_chung", "hieu_chuan"], default="pilot")
-    p.add_argument("--person", required=True, help="TV1..TV4")
+    p.add_argument("--person", required=True, help="TV1..TV3")
     p.add_argument("--xml", help="roundtrip: file XML để thử (mặc định pre.xml của clip)")
     p.set_defaults(func=cmd_cvat)
 
@@ -422,6 +479,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("report", help="bảng + biểu đồ baseline vs pilot")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("ui", help="mở giao diện web: bảng clip, bấm giờ phiên")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true", help="không tự mở trình duyệt")
+    p.set_defaults(func=cmd_ui)
 
     p = sub.add_parser("demo", help="chạy thử toàn luồng trên dữ liệu tổng hợp")
     p.add_argument("--seed", type=int, default=0)

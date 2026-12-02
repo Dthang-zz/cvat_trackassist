@@ -3,7 +3,7 @@
 Đầu vào: ``results/sessions.csv`` (từ ``trackassist eval``) và ``logs/timesheet.csv``.
 Đầu ra: ``results/baseline_vs_pilot.csv``, ``report/results.md``, ``report/results.html``.
 
-Báo cáo đủ từng cặp và trung vị; 8 cặp là mẫu nhỏ nên không kết luận về ý
+Báo cáo đủ từng cặp và trung vị; 6 cặp là mẫu nhỏ nên không kết luận về ý
 nghĩa thống kê. Hiệu ứng quen tay: so thời gian gán tay tuần 2 (baseline) với
 phiên đối chứng tuần 3 của cùng người.
 """
@@ -48,7 +48,35 @@ def load_sessions(sessions_csv: Path, timesheet_csv: Path | None) -> tuple[list[
         r["xong"] = s.xong if s else None
         if s is None:
             problems.append(f"{r['clip_id']} {r['nguoi']} {r['dieu_kien']}: chưa có dòng timesheet")
+    seen = {(r["clip_id"], r["nguoi"], r["dieu_kien"]) for r in rows}
+    for clip, person, cond in sorted(k for k in times if k not in seen):
+        problems.append(f"{clip} {person} {cond}: có dòng timesheet nhưng chưa có kết quả eval (thiếu export hoặc chưa chạy `trackassist eval`)")
     return rows, problems
+
+
+COND_ORDER = {"hieu_chuan": 0, "baseline": 1, "pilot": 2, "doi_chung": 3}
+
+
+def session_rows(rows: list[dict]) -> list[dict]:
+    """Mọi phiên (kể cả phiên chưa có cặp), xếp theo điều kiện rồi clip."""
+    return sorted(rows, key=lambda r: (COND_ORDER.get(r["dieu_kien"], 9), r["clip_id"], r["nguoi"]))
+
+
+def _session_lines(rows: list[dict]) -> list[str]:
+    head = "| Clip | Người | Điều kiện | Xong | " + " | ".join(label for _, label, _ in METRICS) + " |"
+    lines = [head, "|" + "---|" * (len(METRICS) + 4)]
+    for r in session_rows(rows):
+        xong = {True: "có", False: "chưa"}.get(r.get("xong"), "—")
+        cells = [_fmt(_f(r.get(k)), k) for k, _, _ in METRICS]
+        lines.append(f"| {r['clip_id']} | {r['nguoi']} | {r['dieu_kien']} | {xong} | " + " | ".join(cells) + " |")
+    for cond in sorted({r["dieu_kien"] for r in rows}, key=lambda c: COND_ORDER.get(c, 9)):
+        group = [r for r in rows if r["dieu_kien"] == cond]
+        cells = []
+        for k, _, _ in METRICS:
+            vals = [v for v in (_f(r.get(k)) for r in group) if v is not None]
+            cells.append(_fmt(median(vals), k) if vals else "—")
+        lines.append(f"| **Trung vị {cond}** | n = {len(group)} | | | " + " | ".join(cells) + " |")
+    return lines
 
 
 def paired_table(rows: list[dict]) -> list[dict]:
@@ -115,7 +143,7 @@ def _fmt(v, key="", pct=False):
     return f"{v:.1f}" if isinstance(v, float) and not v.is_integer() else f"{v:.0f}"
 
 
-def to_markdown(pairs, summary, practice, problems) -> str:
+def to_markdown(pairs, summary, practice, problems, sessions=None) -> str:
     lines = ["# Kết quả baseline vs pilot", ""]
     lines.append(f"{len(pairs)} cặp clip. Mỗi ô: baseline → pilot (chênh lệch %). Dòng cuối là trung vị.")
     lines.append("")
@@ -144,6 +172,9 @@ def to_markdown(pairs, summary, practice, problems) -> str:
         lines += ["", f"Trung vị thay đổi do quen tay: {med_pct:+.0%}. Phần giảm thời gian của pilot cần trừ đi mức này trước khi quy cho tool."]
     else:
         lines.append("Chưa có phiên đối chứng.")
+    if sessions:
+        lines += ["", "## Từng phiên", "", "Thời gian lấy từ `logs/timesheet.csv`; các cột còn lại từ `results/sessions.csv`.", ""]
+        lines += _session_lines(sessions)
     if problems:
         lines += ["", "## Cần kiểm lại dữ liệu", ""] + [f"- {p}" for p in problems]
     return "\n".join(lines) + "\n"
@@ -205,7 +236,7 @@ def build_report(sessions_csv: Path, timesheet_csv: Path, out_dir: Path, report_
             w = csv.DictWriter(fh, fieldnames=list(pairs[0]))
             w.writeheader()
             w.writerows(pairs)
-    md = to_markdown(pairs, summary, practice, problems)
+    md = to_markdown(pairs, summary, practice, problems, rows)
     (report_dir / "results.md").write_text(md, encoding="utf-8")
     (report_dir / "results.html").write_text(to_html(md, pairs), encoding="utf-8")
-    return {"pairs": len(pairs), "problems": problems, "checks": summary["checks"]}
+    return {"pairs": len(pairs), "sessions": len(rows), "problems": problems, "checks": summary["checks"]}

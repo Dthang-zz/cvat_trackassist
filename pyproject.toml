@@ -16,6 +16,9 @@ trackassist = "trackassist.cli:main"
 [tool.setuptools.packages.find]
 include = ["trackassist*"]
 
+[tool.setuptools.package-data]
+trackassist = ["ui/static/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

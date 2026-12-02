@@ -16,3 +16,6 @@ results/*
 !results/machine.csv
 !results/baseline_vs_pilot.csv
 *.egg-info/
+# Trạng thái đồng hồ đang bấm của `trackassist ui` (mỗi máy một file)
+logs/.timer.json
+logs/.timer.tmp
