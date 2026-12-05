@@ -5,4 +5,8 @@ grid:
   tracker.track_buffer: [10, 20, 30]
   tracker.match_thresh: [0.8, 0.9]
   refine.filter.min_len: [3, 5, 8]
+  refine.filter.min_score: [0.15, 0.2, 0.3]
+  # 0 = chỉ nối khi box dự đoán chồng box đầu mảnh sau (IoU ≥ min_iou). Clip khói S01
+  # cho thấy nhánh khoảng cách tâm dễ nối nhầm (report/W2_smoke_S01.md) → để W3-01 quyết.
+  refine.stitch.max_center_dist: [0.0, 0.3, 0.6]
   refine.sparsify.iou_thr: [0.6, 0.7, 0.8]

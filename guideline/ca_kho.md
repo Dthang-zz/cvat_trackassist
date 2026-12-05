@@ -4,5 +4,5 @@ Mỗi ca một dòng. Cột **Quyết định** chỉ điền khi đã chốt �
 
 | # | Clip | Frame (CVAT) | Mô tả | Người ghi | Cách tạm làm | Quyết định (ngày) |
 |---|---|---|---|---|---|---|
-| 1 | — | — | GT gán người lái và xe hai bánh thành 1 hay 2 track? (kiểm trước C00) | TV4 | | |
-| 2 | — | — | GT dùng box phần nhìn thấy hay box toàn vật khi bị che? | TV4 | | |
+| 1 | — | — | GT gán người lái và xe hai bánh thành 1 hay 2 track? (kiểm trước C00) | TV3 | | |
+| 2 | — | — | GT dùng box phần nhìn thấy hay box toàn vật khi bị che? | TV3 | | |

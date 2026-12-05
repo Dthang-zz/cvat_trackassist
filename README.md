@@ -1,6 +1,6 @@
 # trackassist (N1-02A)
 
-Máy tạo track nháp bằng YOLO + ByteTrack, thưa hoá thành keyframe rồi đẩy lên CVAT. Người chỉ sửa chỗ sai. Hiệu quả được đo bằng thí nghiệm baseline (gán tay) → pilot (sửa nháp) trên 8 clip BDD100K MOT 2020.
+Máy tạo track nháp bằng YOLO + ByteTrack, thưa hoá thành keyframe rồi đẩy lên CVAT. Người chỉ sửa chỗ sai. Hiệu quả được đo bằng thí nghiệm baseline (gán tay) → pilot (sửa nháp) trên 6 clip BDD100K MOT 2020 (nhóm 3 người, mỗi cặp người gán tay → người sửa nháp gặp đúng một lần).
 
 ```text
 clip BDD100K ──prepare──▶ ảnh + gt.json
@@ -24,6 +24,18 @@ python -m trackassist demo        # chạy toàn luồng trên clip tổng hợp
 
 `demo` in bảng MOTA/IDF1/IDSW sau từng bước và tạo `runs/demo/timeline.html` để mở bằng trình duyệt.
 
+## Kiểm khói trên ảnh thật khi chưa có BDD100K
+
+Clip `S01` lấy 25 frame (5 fps) của MOT17-09 từ bộ ảnh Lab Day05, kèm GT MOT17. Chỉ để kiểm code chạy trên ảnh thật, **không** dùng để chọn tham số hay báo cáo. Kết quả lần chạy 02/12 ở `report/W2_smoke_S01.md`.
+
+```bash
+pip install -r requirements-track.txt
+python scripts/smoke_mot17.py --images <repo Day05>/.lab-local/mot17-09
+trackassist track S01 && trackassist refine S01 && trackassist qc S01
+trackassist eval --machine --clip S01      # results/machine.csv
+trackassist viz S01 --stage pre            # runs/S01/viz_pre.mp4
+```
+
 ## Cài đầy đủ
 
 ```bash
@@ -34,6 +46,17 @@ cp .env.example .env                                        # điền DATA_ROOT 
 
 `DATA_ROOT` trỏ tới thư mục BDD100K trên ổ chung của nhóm, trong đó có `images/track/val/` và `labels/box_track_20/val/`. Ảnh và nhãn **không** lên git.
 
+## Giao diện web
+
+```bash
+trackassist ui            # mở http://127.0.0.1:8765 (chỉ máy mình truy cập được)
+```
+
+- **Clip:** mỗi clip một dòng. Dải 4 đoạn Chuẩn bị → Track → Dọn dẹp → QC: xanh là đã chạy, sọc vàng là *cũ* (bước trước vừa chạy lại), viền đứt là chưa chạy. Bấm một đoạn để chạy bước đó, **Chạy tiếp** để chạy các bước còn lại, **CVAT** để đẩy task hoặc kéo export về. Log hiện ở cuối trang. Nút gọi đúng lệnh `trackassist` như ở terminal, nên chạy kiểu nào cũng ra cùng file.
+- **Thêm dữ liệu:** tải lên video (.mp4, .mov, .avi, .mkv, .webm) hoặc file .zip ảnh. Tool tách ảnh thành clip U01, U02… (mặc định 10 giây × 5 ảnh/giây), tự chạy Track → Dọn dẹp → QC rồi đẩy task có sẵn bản nháp lên CVAT (`N1-02A_U01_nhap_<người>`) và mở job trong tab mới. Dữ liệu này không có GT nên không dùng cho phiên đo; file gốc lưu ở `data/uploads/`, bản kéo về lưu ở `runs/U01/`, không vào `exports/`.
+- **Bấm giờ:** chọn "Bạn là", chọn phiên của mình (theo `clips/phan_cong.csv`), tick hai ô kiểm, rồi bấm **Bắt đầu bấm giờ** khi job CVAT đã tải xong ảnh. Có Nghỉ / Làm tiếp. **Kết thúc phiên** → chọn Xong hoặc Chưa xong, ghi chú → ghi một dòng vào `logs/timesheet.csv`. Mốc giờ do máy chủ ghi trong `logs/.timer.json`, nên đóng trang hay tắt máy chủ không mất giờ. Cảnh báo khi còn 5 phút và khi đủ 60 phút.
+- Dùng màn Bấm giờ cho **mọi** phiên từ baseline (07/12), để baseline, pilot và đối chứng được đo cùng một cách.
+
 ## Lệnh
 
 | Lệnh | Việc | Chủ |
@@ -42,14 +65,17 @@ cp .env.example .env                                        # điền DATA_ROOT 
 | `trackassist prepare [--clip C01 ...]` | Cắt clip theo `clips/clips.csv`, chép ảnh, đổi GT sang `gt.json` + MOT `gt/gt.txt`, lưu vùng bỏ qua | TV1 |
 | `trackassist track C01 ...` | YOLO + tracker → `runs/C01/raw.json` | TV2 |
 | `trackassist refine C01 ...` | Lọc, bầu lớp, nối ID, luật rider, lấp khoảng, thưa hoá → `pre.json`, `pre.xml`, `stages/` | TV2 |
-| `trackassist qc C01 ...` | `review.csv` + `timeline.html` cho người sửa | TV4 |
+| `trackassist qc C01 ...` | `review.csv` + `timeline.html` cho người sửa | TV3 |
+| `trackassist import video.mp4 [--start 0 --duration 10 --fps 5]` | Thêm video hoặc .zip ảnh của mình thành clip U01, U02… (không có GT, chỉ để thử tool và demo). Đẩy lên CVAT bằng `cvat push --condition nhap`; CLI chặn `nhap` với clip C/K | — |
+| `trackassist viz T01 --stage raw` | Vẽ track lên ảnh thành `runs/T01/viz_raw.mp4` (màu theo ID, nét dày = keyframe). `--stage` nhận `gt`/`raw`/`cleaned`/`pre` hoặc file export `.zip`. Clip C/K/C00 bị chặn xem GT nếu thiếu `--allow-gt` | TV3 |
 | `trackassist cvat push --clip C01 --condition pilot --person TV2` | Tạo task `N1-02A_C01_pilot_TV2`, tải ảnh, import `pre.xml` (baseline: task trống) | TV3 |
 | `trackassist cvat pull --clip C01 --condition pilot --person TV2` | Xuất CVAT for video 1.1 → `exports/C01_pilot_TV2.zip` | TV3 |
 | `trackassist cvat roundtrip --clip T01 --person TV3` | W1-08: đẩy XML lên rồi kéo về ngay, báo keyframe/cờ có khớp không | TV3 |
 | `trackassist eval [--export ...]` | MOTA, IDF1, IDSW so với GT + đếm thao tác → `results/sessions.csv` | TV1 |
 | `trackassist eval --machine [--clip ...]` | Đo raw / sau dọn dẹp / sau thưa hoá so với GT, không cần người → `results/machine.csv` | TV1 |
 | `trackassist sweep --clip T01 T02` | Dò tham số theo `configs/sweep.yaml`, chọn theo công sửa ước lượng → `results/sweep_best.yaml` | TV2 |
-| `trackassist report` | Bảng + biểu đồ baseline vs pilot, hiệu ứng quen tay, đối chiếu mục tiêu → `report/results.md`, `.html` | TV4 |
+| `trackassist report` | Bảng + biểu đồ baseline vs pilot, hiệu ứng quen tay, đối chiếu mục tiêu → `report/results.md`, `.html` | TV1 |
+| `trackassist ui [--port 8765]` | Giao diện web: bảng clip chạy từng bước, bấm giờ phiên ghi thẳng vào timesheet | — |
 | `trackassist demo` | Toàn luồng trên dữ liệu tổng hợp | — |
 
 Mọi lệnh nhận `--config configs/final.yaml` để ghi đè `configs/default.yaml`. Mỗi lần `track`/`refine` ghi `run_*.json` (config, commit git, thời gian chạy).
@@ -87,16 +113,19 @@ trackassist/
   track/            run.py (YOLO + tracker), classmap.py (COCO → BDD, luật rider)
   refine/           filter.py, vote.py, stitch.py, sparsify.py, pipeline.py
   cvat/             client.py (cvat-sdk: tạo task, import, export)
-  qc/               rules.py, timeline.py
+  qc/               rules.py, timeline.py, viz.py
   eval/             mot_metrics.py, edits.py, effort.py, timesheet.py
   report/           build.py
+  ui/               server.py (FastAPI), jobs.py, timer.py, status.py, static/ (trang web)
   synth.py          dữ liệu tổng hợp cho test và demo
 configs/            default.yaml, bytetrack_5fps.yaml, final.yaml, sweep.yaml
 clips/clips.csv     danh sách clip (không chứa ảnh)
+clips/phan_cong.csv ai làm phiên nào (bảng Thiết kế thí nghiệm của kế hoạch)
 guideline/          GUIDELINE_TRACK.md, ca_kho.md
 logs/timesheet.csv
 exports/            file xuất từ CVAT (nộp kèm, không có ảnh)
 reference/day05/    code tham khảo Lab Day05 (chỉ đọc)
+scripts/            roundtrip_fixture.py (W1-08), smoke_mot17.py (clip khói S01)
 tests/
 ```
 

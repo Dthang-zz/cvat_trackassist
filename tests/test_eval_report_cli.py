@@ -68,6 +68,21 @@ def test_count_pilot_identity_is_zero():
     assert r["total"] == 0 and r["kf_removed"] == 0 and r["kf_kept"] > 0
 
 
+def test_count_pilot_crossing_tracks_identity_is_zero():
+    # Hai xe chạy ngược chiều, cắt nhau ở frame ~30 (IoU ≥ 0,5 trong vài frame).
+    # Lỗi cũ: mỗi track cuối bị liên kết với cả hai track nháp → báo khống gộp/tách ID.
+    n = 50
+    a = track_from_dense(1, "car", {f: Box(f, 100 + 10 * f, 400, 220 + 10 * f, 480) for f in range(n)}, n)
+    b = track_from_dense(2, "car", {f: Box(f, 700 - 10 * f, 400, 820 - 10 * f, 480) for f in range(n)}, n)
+    pre = Clip("C01", 1280, 720, n, [sparsify_track(t, n) for t in (a, b)])
+    final = pre.copy()
+    for i, t in enumerate(final.tracks):
+        t.id = 100 + i
+    r = count_pilot(pre, final)
+    assert r["id_merges"] == 0 and r["id_splits"] == 0
+    assert r["total"] == 0 and r["kf_removed"] == 0
+
+
 def test_count_pilot_add_delete_merge_edit():
     full = _line(0, 29)
     pre = Clip(
@@ -185,3 +200,31 @@ def test_cli_demo(tmp_path):
     assert (tmp_path / "runs" / "demo" / "timeline.html").is_file()
     assert (tmp_path / "runs" / "demo" / "pre.xml").is_file()
 
+
+
+def test_report_baseline_only_lists_sessions(tmp_path):
+    # W2-07: khi mới có phiên baseline, báo cáo vẫn phải có bảng từng phiên.
+    sess = tmp_path / "sessions.csv"
+    rows = [
+        {"clip_id": c, "nguoi": "TV1", "dieu_kien": "baseline", "edits_total": n, "num_switches": 2, "mota": 0.8, "idf1": 0.75}
+        for c, n in (("C01", 100), ("C05", 120))
+    ]
+    with sess.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    ts = tmp_path / "ts.csv"
+    ts.write_text(
+        "clip_id,nguoi,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
+        "C01,TV1,baseline,14:00,14:40,0,1,\n"
+        "C05,TV1,baseline,15:00,15:50,0,1,\n"
+        "C02,TV2,baseline,15:00,15:30,0,1,\n",
+        encoding="utf-8",
+    )
+    res = build_report(sess, ts, tmp_path / "results", tmp_path / "report", {"time_reduction": 0.3, "edit_reduction": 0.5, "quality_drop": 0.02})
+    assert res["pairs"] == 0 and res["sessions"] == 2
+    md = (tmp_path / "report" / "results.md").read_text(encoding="utf-8")
+    assert "## Từng phiên" in md
+    assert "| C01 | TV1 | baseline | có | 40 | 100 | 2 | 0.800 | 0.750 |" in md
+    assert "| **Trung vị baseline** | n = 2 | | | 45 | 110 |" in md
+    assert any(p.startswith("C02 TV2 baseline: có dòng timesheet") for p in res["problems"])
