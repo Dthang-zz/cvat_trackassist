@@ -67,8 +67,7 @@ def _read_csv(path: Path) -> list[dict]:
 def _step_detail(step: str, out: Path, n_images: int) -> str:
     if step == "prepare":
         gt = _cached(out / "gt.json", _json)
-        n = len(gt["tracks"]) if gt else "?"
-        return f"{n_images} ảnh, {n} track GT"
+        return f"{n_images} ảnh, {len(gt['tracks'])} track GT" if gt else f"{n_images} ảnh, chưa có GT"
     if step == "track":
         raw = _cached(out / "raw.json", _json)
         run = _cached(out / "run_track.json", _json) or {}
@@ -94,8 +93,12 @@ def clip_status(cfg: dict, cid: str, meta: dict | None, plan: list[dict], export
     steps, prev, upstream_stale = [], None, False
     for key, label, fname in STEPS:
         m = _mtime(out / fname)
-        if key == "prepare" and n_images == 0:
-            m = None
+        if key == "prepare":
+            # Dữ liệu tự thêm (U..) không có GT: lấy giờ của thư mục ảnh (sửa source.json không làm các bước sau thành cũ).
+            if m is None and (out / "source.json").is_file():
+                m = _mtime(img_dir)
+            if n_images == 0:
+                m = None
         if m is None:
             state = "missing"
         elif upstream_stale or (prev is not None and m + 1 < prev):
@@ -105,9 +108,17 @@ def clip_status(cfg: dict, cid: str, meta: dict | None, plan: list[dict], export
             state = "done"
         steps.append({"key": key, "label": label, "state": state, "detail": _step_detail(key, out, n_images) if m else ""})
         prev = m
+    source = _cached(out / "source.json", _json)
+    tasks = _cached(out / "cvat_tasks.json", _json) or {}
     return {
         "clip_id": cid,
         "meta": meta,
+        "source": source,
+        "user": cid.startswith("U"),
+        "cvat": [
+            {"name": k, "url": v.get("url"), "condition": v.get("condition"), "person": v.get("person")}
+            for k, v in sorted(tasks.items())
+        ],
         "steps": steps,
         "files": [f for f in OPENABLE if (out / f).is_file()],
         "plan": [{"dieu_kien": p["dieu_kien"], "nguoi": p["nguoi"]} for p in plan if p["clip_id"] == cid],

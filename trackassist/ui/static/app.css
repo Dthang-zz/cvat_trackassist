@@ -138,6 +138,31 @@ tr.sub td { background: var(--paper); border-bottom: 1px solid var(--rule); }
 .note { font-size: 12.5px; color: var(--muted); margin: 0; max-width: 60ch; }
 .note.warn { color: var(--stale); font-weight: 600; }
 
+/* ------------------------------------------------------------------ thêm dữ liệu */
+.add-panel { margin: 0 0 16px; display: grid; gap: 14px; }
+.add-head h2 { margin: 0 0 4px; }
+.drop {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 16px; text-align: center; cursor: pointer;
+  border: 2px dashed var(--rule); border-radius: 8px; background: var(--paper);
+}
+.drop:hover, .drop.over { border-color: var(--clock-fg); }
+.drop.has { border-style: solid; border-color: var(--done); }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop:focus-within { outline: 2px solid var(--run); outline-offset: 2px; }
+.drop-main { font-weight: 600; }
+.drop-sub { font-size: 12.5px; color: var(--muted); }
+.add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.add-grid .field:first-child { grid-column: span 2; }
+.add-summary { margin: 0; font-size: 13px; color: var(--muted); }
+.auto { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.auto input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--ink); }
+.progress { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.progress > i { display: block; height: 100%; width: 0; background: var(--run); transition: width .2s; }
+.add-actions { display: flex; gap: 10px; align-items: center; }
+.cvat-link { font-weight: 600; }
+.btn.danger { color: var(--err); }
+@media (max-width: 560px) { .add-grid .field:first-child { grid-column: auto; } }
+
 /* ------------------------------------------------------------------ bấm giờ */
 .timer-grid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(320px, 1.2fr); gap: 16px; margin-top: 12px; align-items: start; }
 .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 18px; }

@@ -8,6 +8,7 @@ paths:
   clips_csv: clips/clips.csv
   phan_cong: clips/phan_cong.csv   # ai làm phiên nào (bảng Thiết kế thí nghiệm)
   timesheet: logs/timesheet.csv
+  uploads: data/uploads     # file tải lên qua nút Thêm dữ liệu (data/ không lên git)
 
 data:
   split: val
@@ -70,6 +71,12 @@ eval:
 
 cvat:
   image_quality: 95
+
+import:                   # dữ liệu tự thêm (trackassist import, nút Thêm dữ liệu trên web)
+  fps: 5                  # như BDD100K MOT
+  duration_s: 10          # 10 giây × 5 fps = 50 ảnh, bằng một clip đo
+  max_frames: 300
+  max_width: 1280         # thu nhỏ video lớn hơn 1280 px cho nhẹ CVAT và YOLO
 
 targets:                  # chốt ở buổi họp đầu, không sửa sau khi có số liệu
   time_reduction: 0.30

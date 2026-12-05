@@ -4,7 +4,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const COND = { hieu_chuan: "Hiệu chuẩn", baseline: "Gán tay", pilot: "Sửa nháp", doi_chung: "Đối chứng" };
+const COND = { hieu_chuan: "Hiệu chuẩn", baseline: "Gán tay", pilot: "Sửa nháp", doi_chung: "Đối chứng", nhap: "Bản nháp" };
 const COND_ORDER = ["hieu_chuan", "baseline", "pilot", "doi_chung"];
 const COND_NOTE = {
   baseline: "Gán tay từ đầu trên task trống. Không mở bản nháp, timeline hay danh sách chỗ nghi ngờ.",
@@ -32,6 +32,8 @@ const S = {
   autoPaused: false,
   pick: { clip: "", cond: "", ready: false, blind: false },
   cvatSel: {},
+  add: { file: null, kind: null, uploading: false },
+  pendingTab: null,
 };
 
 // Mỗi lần vẽ lại, thay hẳn khối con để các bộ nghe sự kiện cũ bị bỏ theo.
@@ -42,8 +44,8 @@ function freshBox(sel) {
   return box;
 }
 
-async function api(path, body) {
-  const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+async function api(path, body, method) {
+  const opts = body === undefined ? { method: method || "GET" } : { method: method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const res = await fetch(path, opts);
   let data = null;
   try { data = await res.json(); } catch { /* không phải JSON */ }
@@ -110,6 +112,7 @@ async function pingCvat() {
 
 // ------------------------------------------------------------------ bảng clip
 function sessionChips(c) {
+  if (c.user) return `<span class="clip-meta">Dữ liệu tự thêm, không dùng cho phiên đo</span>`;
   const seen = new Set();
   const items = [];
   const add = (cond, who) => {
@@ -129,6 +132,13 @@ function sessionChips(c) {
 }
 
 function clipMeta(c) {
+  const src = c.source;
+  if (src) {
+    const what = src.kind === "video"
+      ? `giây ${src.start_s}–${Math.round((src.start_s + src.duration_s) * 10) / 10}, ${src.fps} ảnh/giây`
+      : `${src.frames} ảnh từ file zip`;
+    return `<b>${esc(src.name)}</b><br><span title="${esc(src.source)}">${esc(src.source)}</span><br>${esc(what)}`;
+  }
   if (!c.meta) return "ngoài clips.csv";
   const m = c.meta;
   const vid = m.video_id && m.video_id.length > 17 ? `${m.video_id.slice(0, 17)}…` : m.video_id;
@@ -157,6 +167,9 @@ function clipRow(c, job) {
   if (has("viz_raw.mp4")) links.push(`<a href="/files/${c.clip_id}/viz_raw.mp4" target="_blank" rel="noopener">Video track thô</a>`);
   else if (done("track")) links.push(`<button class="btn" data-act="viz" data-stage="raw" ${dis}>Vẽ video track thô</button>`);
   if (has("review.csv")) links.push(`<a href="/files/${c.clip_id}/review.csv" target="_blank" rel="noopener">review.csv</a>`);
+  for (const t of c.cvat || []) {
+    if (t.url) links.push(`<a class="cvat-link" href="${esc(t.url)}" target="_blank" rel="noopener" title="${esc(t.name)}">CVAT: ${esc(COND[t.condition] || t.condition)} ${esc(t.person)} ↗</a>`);
+  }
   const pending = c.steps.some((s) => s.state !== "done");
   const open = S.cvatOpen.has(c.clip_id);
   let html = `<tr data-clip="${c.clip_id}">
@@ -167,6 +180,7 @@ function clipRow(c, job) {
     <td><div class="row-actions">
       ${pending ? `<button class="btn primary" data-act="rest" ${dis}>Chạy tiếp</button>` : ""}
       <button class="btn" data-act="cvat" aria-expanded="${open}">CVAT</button>
+      ${c.user ? `<button class="btn quiet danger" data-act="delete" ${dis}>Xoá</button>` : ""}
     </div></td></tr>`;
   if (open) html += cvatRow(c, dis);
   return html;
@@ -175,14 +189,15 @@ function clipRow(c, job) {
 function cvatRow(c, dis) {
   const p = c.plan.find((x) => x.nguoi === S.person);
   const sel = S.cvatSel[c.clip_id] || {};
-  const cond = sel.cond || (p ? p.dieu_kien : "pilot");
+  const conds = c.user ? ["nhap"] : c.clip_id[0] === "S" || c.clip_id[0] === "T" ? [...COND_ORDER, "nhap"] : COND_ORDER;
+  const cond = conds.includes(sel.cond) ? sel.cond : c.user ? "nhap" : p ? p.dieu_kien : "pilot";
   const who = sel.person || (p ? p.nguoi : S.person);
   const people = S.ov.people;
   const hasPre = c.steps.find((s) => s.key === "refine").state !== "missing";
   const hasImages = c.steps.find((s) => s.key === "prepare").state !== "missing";
   return `<tr class="sub" data-clip="${c.clip_id}"><td colspan="5">
     <div class="cvat-form">
-      <label class="field">Điều kiện<select data-role="cond">${COND_ORDER.map((k) => `<option value="${k}" ${k === cond ? "selected" : ""}>${COND[k]}</option>`).join("")}</select></label>
+      <label class="field">Điều kiện<select data-role="cond">${conds.map((k) => `<option value="${k}" ${k === cond ? "selected" : ""}>${COND[k]}</option>`).join("")}</select></label>
       <label class="field">Người làm<select data-role="person">${people.map((x) => `<option ${x === who ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
       <button class="btn primary" data-act="push" ${dis || (hasImages ? "" : "disabled")}>Đẩy lên CVAT</button>
       <button class="btn" data-act="pull" ${dis}>Kéo bản đã sửa về</button>
@@ -193,6 +208,7 @@ function cvatRow(c, dis) {
 function cvatNote(cond, hasPre, hasImages) {
   if (!hasImages) return `<span class="warn">Chưa có ảnh: chạy bước Chuẩn bị trước.</span>`;
   if (cond === "pilot") return hasPre ? "Tạo task kèm bản nháp pre.xml. Tên task: N1-02A_&lt;clip&gt;_pilot_&lt;người&gt;." : `<span class="warn">Phiên sửa nháp cần pre.xml: chạy Dọn dẹp trước.</span>`;
+  if (cond === "nhap") return hasPre ? "Tạo task kèm bản nháp, tên N1-02A_&lt;clip&gt;_nhap_&lt;người&gt;. Kéo về lưu trong runs/&lt;clip&gt;/, không vào exports/." : `<span class="warn">Cần bản nháp pre.xml: bấm Chạy tiếp trước.</span>`;
   return "Tạo task trống (không kèm bản nháp). Kéo về sẽ lưu vào exports/&lt;clip&gt;_&lt;điều kiện&gt;_&lt;người&gt;.zip.";
 }
 
@@ -211,6 +227,7 @@ function renderClips() {
     : "clips/clips.csv còn trống, nên bảng chỉ có các clip đã có thư mục trong runs/.";
   const busy = job && job.status === "running";
   for (const b of document.querySelectorAll("[data-global]")) b.disabled = busy || (b.dataset.global === "stats" && !ov.data_root.ok);
+  if (!$("#add-panel").hidden) syncAdd();
 }
 
 async function run(action, params = {}) {
@@ -240,6 +257,9 @@ $("#clip-rows").addEventListener("click", (ev) => {
   } else if (act === "cvat") {
     if (S.cvatOpen.has(clip)) S.cvatOpen.delete(clip); else S.cvatOpen.add(clip);
     renderClips();
+  } else if (act === "delete") {
+    if (!confirm(`Xoá ${clip} khỏi máy (ảnh, bản nháp, video)? Task trên CVAT không bị xoá.`)) return;
+    api(`/api/clips/${clip}`, undefined, "DELETE").then(() => { toast(`Đã xoá ${clip}.`); loadOverview(); }, (e) => toast(e.message, "err"));
   } else if (act === "push" || act === "pull") {
     const row = btn.closest("tr");
     const condition = $("[data-role=cond]", row).value;
@@ -261,6 +281,166 @@ $("#clip-rows").addEventListener("change", (ev) => {
 });
 
 for (const b of document.querySelectorAll("[data-global]")) b.addEventListener("click", () => run(b.dataset.global));
+
+// ------------------------------------------------------------------ thêm dữ liệu
+const VIDEO_EXT = [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"];
+const fileKind = (name) => {
+  const i = name.lastIndexOf(".");
+  const ext = i < 0 ? "" : name.slice(i).toLowerCase();
+  return VIDEO_EXT.includes(ext) ? "video" : ext === ".zip" ? "images" : null;
+};
+const fmtSize = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+
+function openAdd(open) {
+  $("#add-panel").hidden = !open;
+  $("#add-toggle").setAttribute("aria-expanded", String(open));
+  if (open) syncAdd();
+}
+
+function setAddFile(f) {
+  const kind = f ? fileKind(f.name) : null;
+  if (f && !kind) {
+    toast("Chỉ nhận video (.mp4, .mov, .avi, .mkv, .webm) hoặc file .zip chứa ảnh.", "err");
+    return;
+  }
+  S.add.file = f;
+  S.add.kind = kind;
+  $("#drop").classList.toggle("has", Boolean(f));
+  $("#drop-main").textContent = f ? f.name : "Kéo thả file vào đây, hoặc bấm để chọn";
+  $("#drop-sub").textContent = f
+    ? `${fmtSize(f.size)}, ${kind === "video" ? "video" : "ảnh trong file .zip"}. Bấm để chọn file khác.`
+    : "Video .mp4, .mov, .avi, .mkv hoặc file .zip chứa ảnh .jpg/.png";
+  if (f && !$("#add-name").value.trim()) $("#add-name").value = f.name.replace(/\.[^.]+$/, "").slice(0, 80);
+  syncAdd();
+}
+
+function addParams() {
+  const num = (id) => Number($(id).value);
+  return { start: Math.max(0, num("#add-start") || 0), duration: num("#add-duration") || 10, fps: num("#add-fps") || 5, max: num("#add-max") || 300 };
+}
+
+function syncAdd() {
+  const kind = S.add.kind || "video";
+  for (const el of document.querySelectorAll("#add-panel [data-kind]")) el.hidden = el.dataset.kind !== kind;
+  const auto = $("#add-auto").checked;
+  const p = addParams();
+  const n = kind === "video" ? Math.min(Math.round(p.duration * p.fps), 600) : Math.min(p.max, 600);
+  // Đo 02/12: 0,7 s/ảnh khi máy rảnh, khoảng 4 s/ảnh khi CVAT (Docker) chạy cùng lúc.
+  const lo = Math.max(1, Math.ceil((n * 0.7) / 60));
+  const hi = Math.max(lo, Math.ceil((n * 4) / 60));
+  const cost = auto ? ` Track trên CPU mất khoảng ${lo === hi ? lo : `${lo}–${hi}`} phút.` : "";
+  $("#add-summary").textContent = !S.add.file
+    ? ""
+    : kind === "video"
+      ? `Lấy ${n} ảnh, từ giây ${p.start} đến giây ${Math.round((p.start + n / p.fps) * 10) / 10}.${cost}`
+      : `Lấy tối đa ${n} ảnh, xếp theo tên file.${cost}`;
+  const warn = [];
+  if (auto && !S.person) warn.push("Chọn “Bạn là” ở góc trên: tên task CVAT cần người làm.");
+  if (auto && lastCvat && !lastCvat.ok) warn.push("CVAT đang không kết nối được: dữ liệu vẫn được thêm và chạy tool, nhưng bước đẩy sẽ lỗi. Bật CVAT trước, hoặc bỏ tick để chỉ thêm dữ liệu.");
+  $("#add-warn").hidden = !warn.length;
+  $("#add-warn").textContent = warn.join(" ");
+  const busy = S.ov && S.ov.job && S.ov.job.status === "running";
+  const go = $("#add-go");
+  go.textContent = S.add.uploading ? "Đang tải lên…" : auto ? "Thêm và đẩy lên CVAT" : "Thêm dữ liệu";
+  go.disabled = !S.add.file || S.add.uploading || busy || (auto && !S.person);
+}
+
+function uploadFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/upload?name=${encodeURIComponent(file.name)}`);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      let d = null;
+      try { d = JSON.parse(xhr.responseText); } catch { /* không phải JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(d);
+      else reject(new Error(d && typeof d.detail === "string" ? d.detail : `Tải lên lỗi ${xhr.status}.`));
+    };
+    xhr.onerror = () => reject(new Error("Mất kết nối với trackassist ui khi đang tải lên."));
+    xhr.send(file);
+  });
+}
+
+function writeWaitTab(win, msg, done) {
+  try {
+    win.document.title = done ? "trackassist" : "Đang chuẩn bị task CVAT…";
+    win.document.body.innerHTML = `<p style="font:16px/1.5 system-ui,sans-serif;margin:48px;max-width:60ch">${esc(msg)}</p>`;
+  } catch { /* tab đã sang trang khác */ }
+}
+
+function finishPendingTab(job) {
+  const p = S.pendingTab;
+  if (!p || p.clip !== job.clip) return;
+  S.pendingTab = null;
+  if (!p.win || p.win.closed) return;
+  const c = S.ov && S.ov.clips.find((x) => x.clip_id === job.clip);
+  const task = c && (c.cvat || []).find((x) => x.condition === "nhap" && x.url);
+  if (job.status === "ok" && task) {
+    p.win.location.href = task.url;
+    return;
+  }
+  writeWaitTab(p.win, job.status === "ok"
+    ? `Đã thêm ${job.clip} nhưng không thấy task trên CVAT. Mở dòng ${job.clip} ở tab trackassist để đẩy lại.`
+    : `Có lỗi khi thêm ${job.clip} hoặc khi đẩy lên CVAT. Xem log ở cuối tab trackassist.`, true);
+}
+
+function resetAdd() {
+  $("#add-file").value = "";
+  $("#add-name").value = "";
+  setAddFile(null);
+}
+
+async function submitAdd(ev) {
+  ev.preventDefault();
+  const f = S.add.file;
+  if (!f) return;
+  const auto = $("#add-auto").checked;
+  // Mở tab ngay lúc người dùng bấm (trình duyệt chặn tab mở sau), rồi chuyển nó sang job CVAT khi xong.
+  const win = auto ? window.open("", "_blank") : null;
+  if (win) writeWaitTab(win, "Đang tải lên và chạy tool. Tab này tự mở job trên CVAT khi xong; log nằm ở cuối tab trackassist.", false);
+  S.add.uploading = true;
+  $("#add-progress").hidden = false;
+  syncAdd();
+  try {
+    const up = await uploadFile(f, (r) => { $("#add-progress > i").style.width = `${Math.round(r * 100)}%`; });
+    const p = addParams();
+    const body = { upload: up.upload, name: $("#add-name").value, auto, person: S.person || null };
+    if (S.add.kind === "video") Object.assign(body, { start: p.start, duration: p.duration, fps: p.fps });
+    else body.max_frames = p.max;
+    const job = await api("/api/clips/add", body);
+    if (win) S.pendingTab = { win, clip: job.clip_id };
+    followJob(job);
+    toast(`Đang thêm ${job.clip_id}${auto ? " rồi đẩy lên CVAT" : ""}. Theo dõi ở khung log.`);
+    resetAdd();
+    openAdd(false);
+    loadOverview();
+  } catch (e) {
+    toast(e.message, "err");
+    if (win) writeWaitTab(win, e.message, true);
+  } finally {
+    S.add.uploading = false;
+    $("#add-progress").hidden = true;
+    $("#add-progress > i").style.width = "0";
+    syncAdd();
+  }
+}
+
+$("#add-toggle").addEventListener("click", () => openAdd($("#add-panel").hidden));
+$("#add-close").addEventListener("click", () => openAdd(false));
+$("#add-file").addEventListener("change", (e) => setAddFile(e.target.files[0] || null));
+$("#add-panel").addEventListener("input", syncAdd);
+$("#add-panel").addEventListener("change", syncAdd);
+$("#add-panel").addEventListener("submit", submitAdd);
+const dropZone = $("#drop");
+for (const t of ["dragenter", "dragover"]) dropZone.addEventListener(t, (e) => { e.preventDefault(); dropZone.classList.add("over"); });
+for (const t of ["dragleave", "drop"]) dropZone.addEventListener(t, () => dropZone.classList.remove("over"));
+dropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer && e.dataTransfer.files[0];
+  if (f) setAddFile(f);
+});
+// Thả file ra ngoài khung thì trình duyệt không mở file đó thay cho trang.
+for (const t of ["dragover", "drop"]) window.addEventListener(t, (e) => e.preventDefault());
 
 // ------------------------------------------------------------------ log việc
 function showJob(job) {
@@ -296,7 +476,8 @@ async function pollJob() {
       clearInterval(S.jobPoll);
       S.jobPoll = null;
       toast(j.status === "ok" ? `Xong: ${j.title}` : `Lỗi khi chạy ${j.title}. Xem log ở cuối trang.`, j.status === "ok" ? "" : "err");
-      loadOverview();
+      await loadOverview();
+      finishPendingTab(j);
     }
   } catch (e) {
     clearInterval(S.jobPoll);
@@ -426,7 +607,7 @@ function renderTimerActive() {
         <label><input type="radio" name="xong" value="1" checked> Đã xong và tự kiểm</label>
         <label><input type="radio" name="xong" value="0"> Chưa xong</label>
       </div>
-      <label class="field">Ghi chú <span id="f-need">(không bắt buộc)</span><textarea id="f-note" rows="2" placeholder="Ví dụ: còn track 7–9 ở frame 30–49"></textarea></label>
+      <label class="field"><span>Ghi chú <span id="f-need">(không bắt buộc)</span></span><textarea id="f-note" rows="2" placeholder="Ví dụ: còn track 7–9 ở frame 30–49"></textarea></label>
       <div class="clock-actions">
         <button class="btn primary" id="f-save">Ghi vào timesheet</button>
         <button class="btn" id="f-back">Quay lại bấm giờ</button>
@@ -558,9 +739,15 @@ $("#person").addEventListener("change", (ev) => {
   S.person = ev.target.value;
   store.set("ta.person", S.person);
   renderClips();
+  syncAdd();
   if (!(S.timer && S.timer.active)) renderTimerForm();
 });
 for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => setTab(b.dataset.tab));
+// Link dạng …/#timer hoặc …/#clips mở đúng màn hình, kể cả khi trang đang mở sẵn.
+window.addEventListener("hashchange", () => {
+  const h = location.hash.slice(1);
+  if ((h === "clips" || h === "timer") && h !== S.tab) setTab(h);
+});
 $("#env").addEventListener("click", (ev) => { if (ev.target.id === "cvat-retry") pingCvat(); });
 
 setTab(S.tab);

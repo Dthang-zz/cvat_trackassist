@@ -9,22 +9,29 @@ from __future__ import annotations
 
 import csv
 import os
+import re
+import shutil
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..cli import _p, clip_dir
+from ..cli import USER_CLIP, _p, clip_dir, next_user_clip
 from ..config import ROOT
 from ..eval.timesheet import CONDITIONS, read_timesheet
+from ..io.media import VIDEO_EXT
 from .jobs import JobRunner
 from .status import OPENABLE, clip_status, overview
 from .timer import CLIP_RE, PERSON_RE, SessionTimer, TimerError
 
 STATIC = Path(__file__).parent / "static"
 VIZ_STAGES = ("raw", "cleaned", "pre")
+UPLOAD_EXT = VIDEO_EXT | {".zip"}
+UPLOAD_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+MAX_UPLOAD = 4 * 1024**3
 
 
 class RunRequest(BaseModel):
@@ -33,6 +40,17 @@ class RunRequest(BaseModel):
     condition: str | None = None
     person: str | None = None
     stage: str | None = None
+
+
+class AddClip(BaseModel):
+    upload: str
+    name: str = ""
+    start: float = 0.0
+    duration: float | None = None
+    fps: float | None = None
+    max_frames: int | None = None
+    auto: bool = True
+    person: str | None = None
 
 
 class TimerStart(BaseModel):
@@ -78,14 +96,44 @@ def _commands(req: RunRequest, cfg: dict) -> tuple[str, list[list[str]]]:
         return f"Đo các bước của tool trên {clip}", [["eval", "--machine", "--clip", clip]]
     if a in ("cvat_push", "cvat_pull"):
         cond, person = (req.condition or "").strip(), (req.person or "").strip()
-        if cond not in CONDITIONS:
+        if cond not in CONDITIONS | {"nhap"}:
             raise _bad("Chọn điều kiện của phiên.")
+        if cond == "nhap" and clip[:1] in ("C", "K"):
+            raise _bad(f"{clip} là clip đo: không đẩy dạng bản nháp tự do.")
         if not PERSON_RE.match(person):
             raise _bad("Chọn người làm phiên.")
         verb = "push" if a == "cvat_push" else "pull"
         title = f"{'Đẩy' if verb == 'push' else 'Kéo về'} {clip} {cond} {person}"
         return title, [["cvat", verb, "--clip", clip, "--condition", cond, "--person", person]]
     raise _bad(f"Không có thao tác {a!r}.")
+
+
+def _add_commands(req: AddClip, cid: str, path: Path) -> tuple[str, list[list[str]]]:
+    """Lệnh cho nút Thêm dữ liệu: import, rồi (nếu bật) track → refine → qc → đẩy bản nháp lên CVAT."""
+    if req.start < 0 or (req.duration is not None and not 0 < req.duration <= 600):
+        raise _bad("Giây bắt đầu không âm, độ dài từ 0 đến 600 giây.")
+    if req.fps is not None and not 0 < req.fps <= 30:
+        raise _bad("fps từ 0 đến 30.")
+    if req.max_frames is not None and not 0 < req.max_frames <= 600:
+        raise _bad("Số ảnh tối đa từ 1 đến 600.")
+    cmd = ["import", str(path), "--clip", cid, "--start", f"{req.start:g}"]
+    if req.name.strip():
+        cmd += ["--name", " ".join(req.name.split())[:80]]
+    if req.duration:
+        cmd += ["--duration", f"{req.duration:g}"]
+    if req.fps:
+        cmd += ["--fps", f"{req.fps:g}"]
+    if req.max_frames:
+        cmd += ["--max-frames", str(req.max_frames)]
+    cmds = [cmd]
+    title = f"Thêm {cid}"
+    if req.auto:
+        person = (req.person or "").strip()
+        if not PERSON_RE.match(person):
+            raise _bad("Chọn “Bạn là” ở góc trên: tên task CVAT cần người làm.")
+        cmds += [["track", cid], ["refine", cid], ["qc", cid], ["cvat", "push", "--clip", cid, "--condition", "nhap", "--person", person]]
+        title += " rồi đẩy lên CVAT"
+    return title, cmds
 
 
 def create_app(cfg: dict, config_path: str | None = None) -> FastAPI:
@@ -117,6 +165,63 @@ def create_app(cfg: dict, config_path: str | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return job.to_dict()
+
+    uploads = _p(cfg, "uploads")
+
+    @app.post("/api/upload")
+    async def upload(request: Request, name: str):
+        ext = Path(name).suffix.lower()
+        if ext not in UPLOAD_EXT:
+            raise _bad(f"Chỉ nhận video ({', '.join(sorted(VIDEO_EXT))}) hoặc file .zip ảnh.")
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).stem).strip("._")[:60] or "file"
+        uploads.mkdir(parents=True, exist_ok=True)
+        dst = uploads / f"{time.strftime('%Y%m%d-%H%M%S')}_{stem}{ext}"
+        n = 1
+        while dst.exists():
+            n += 1
+            dst = uploads / f"{time.strftime('%Y%m%d-%H%M%S')}-{n}_{stem}{ext}"
+        size = 0
+        try:
+            with dst.open("wb") as fh:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_UPLOAD:
+                        raise _bad("File lớn hơn 4 GB.")
+                    fh.write(chunk)
+            if size == 0:
+                raise _bad("File rỗng.")
+        except BaseException:
+            dst.unlink(missing_ok=True)
+            raise
+        return {"upload": dst.name, "size": size}
+
+    @app.post("/api/clips/add")
+    def add_clip(req: AddClip):
+        if not UPLOAD_NAME.match(req.upload) or not (uploads / req.upload).is_file():
+            raise _bad("Không thấy file đã tải lên. Chọn lại file rồi thử lại.")
+        try:
+            cid = next_user_clip(cfg)
+        except SystemExit as exc:
+            raise _bad(str(exc)) from exc
+        title, cmds = _add_commands(req, cid, uploads / req.upload)
+        try:
+            job = runner.start(title, cmds, cid)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {**job.to_dict(), "clip_id": cid}
+
+    @app.delete("/api/clips/{clip}")
+    def delete_clip(clip: str):
+        if not USER_CLIP.match(clip):
+            raise _bad("Chỉ xoá được dữ liệu tự thêm (U01–U99).")
+        cur = runner.current()
+        if cur is not None and cur.clip == clip:
+            raise HTTPException(status_code=409, detail=f"{clip} đang chạy. Đợi việc xong rồi xoá.")
+        out = clip_dir(cfg, clip)
+        if not out.is_dir():
+            raise HTTPException(status_code=404, detail=f"Không có {clip}.")
+        shutil.rmtree(out)
+        return {"deleted": clip}
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: int):

@@ -23,11 +23,39 @@
     <div class="toolbar">
       <p class="hint" id="clips-hint">Đang đọc trạng thái clip…</p>
       <div class="actions">
+        <button class="btn primary" id="add-toggle" aria-expanded="false" aria-controls="add-panel">Thêm dữ liệu</button>
         <button class="btn" data-global="stats" title="trackassist stats">Thống kê nhãn BDD100K</button>
         <button class="btn" data-global="eval" title="trackassist eval">Đánh giá mọi export</button>
         <button class="btn" data-global="report" title="trackassist report">Lập báo cáo</button>
       </div>
     </div>
+    <form class="panel add-panel" id="add-panel" hidden>
+      <div class="add-head">
+        <h2>Thêm video hoặc bộ ảnh của bạn</h2>
+        <p class="note">Dùng để thử tool và làm demo. Dữ liệu tự thêm có mã U01, U02…, không có GT nên không tính MOTA và không dùng cho phiên đo.</p>
+      </div>
+      <label class="drop" id="drop" for="add-file">
+        <input type="file" id="add-file" accept=".mp4,.mov,.avi,.mkv,.webm,.m4v,.zip">
+        <span class="drop-main" id="drop-main">Kéo thả file vào đây, hoặc bấm để chọn</span>
+        <span class="drop-sub" id="drop-sub">Video .mp4, .mov, .avi, .mkv hoặc file .zip chứa ảnh .jpg/.png</span>
+      </label>
+      <div class="add-grid">
+        <label class="field">Tên hiển thị<input id="add-name" maxlength="80" placeholder="Ví dụ: Ngã tư Láng Hạ"></label>
+        <label class="field" data-kind="video">Bắt đầu (giây)<input id="add-start" type="number" min="0" step="0.5" value="0"></label>
+        <label class="field" data-kind="video">Độ dài (giây)<input id="add-duration" type="number" min="1" max="600" step="1" value="10"></label>
+        <label class="field" data-kind="video">Ảnh mỗi giây<input id="add-fps" type="number" min="1" max="30" step="1" value="5"></label>
+        <label class="field" data-kind="images" hidden>Lấy tối đa (ảnh)<input id="add-max" type="number" min="1" max="600" step="1" value="300"></label>
+      </div>
+      <p class="add-summary" id="add-summary"></p>
+      <label class="auto"><input type="checkbox" id="add-auto" checked> Tự chạy Track → Dọn dẹp → QC rồi đẩy lên CVAT thành task có sẵn bản nháp</label>
+      <p class="note warn" id="add-warn" hidden></p>
+      <div class="progress" id="add-progress" hidden><i></i></div>
+      <div class="add-actions">
+        <button class="btn primary" id="add-go" type="submit" disabled>Thêm và đẩy lên CVAT</button>
+        <button class="btn quiet" id="add-close" type="button">Đóng</button>
+      </div>
+    </form>
+
     <div class="table-wrap">
       <table>
         <thead><tr><th>Clip</th><th>Phiên</th><th>Các bước của tool</th><th>Xem</th><th></th></tr></thead>

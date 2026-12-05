@@ -194,7 +194,73 @@ def cmd_viz(args, cfg):
     print(f"{args.clip}: {len(clip.tracks)} track → {dst}")
 
 
+USER_CLIP = re.compile(r"^U\d{2}$")
+# "nhap": bản nháp cho dữ liệu tự thêm (U..), clip khói (S..) hay clip tune (T..). Không phải điều kiện đo.
+DRAFT_CONDITIONS = ("pilot", "nhap")
+
+
+def next_user_clip(cfg: dict) -> str:
+    runs = _p(cfg, "runs")
+    used = {d.name for d in runs.iterdir()} if runs.is_dir() else set()
+    for i in range(1, 100):
+        cid = f"U{i:02d}"
+        if cid not in used:
+            return cid
+    raise SystemExit("Đã dùng hết mã U01–U99. Xoá bớt dữ liệu tự thêm trong runs/.")
+
+
+def cmd_import(args, cfg):
+    from .io.media import IMAGE_EXT, VIDEO_EXT, extract_images, extract_video
+
+    src = Path(args.source)
+    if not src.exists():
+        raise SystemExit(f"Không thấy {src}")
+    cid = args.clip or next_user_clip(cfg)
+    if not USER_CLIP.match(cid):
+        raise SystemExit("Dữ liệu tự thêm dùng mã U01–U99 để không lẫn với clip đo (C/K) và clip tune (T).")
+    out = clip_dir(cfg, cid)
+    if out.exists() and any(out.iterdir()):
+        raise SystemExit(f"{cid} đã có trong {out.parent}. Chọn mã khác hoặc xoá thư mục cũ.")
+    im = cfg.get("import", {})
+    max_width = args.max_width if args.max_width is not None else im.get("max_width", 1280)
+    max_frames = args.max_frames or im.get("max_frames", 300)
+    started = datetime.now()
+    try:
+        if src.suffix.lower() in VIDEO_EXT:
+            info = extract_video(
+                src,
+                out / "images",
+                start_s=args.start,
+                duration_s=args.duration or im.get("duration_s", 10),
+                fps=args.fps or im.get("fps", 5),
+                max_width=max_width,
+                max_frames=max_frames,
+            )
+        elif src.is_dir() or src.suffix.lower() == ".zip":
+            info = extract_images(src, out / "images", max_frames=max_frames, every=args.every, max_width=max_width)
+        else:
+            exts = ", ".join(sorted(VIDEO_EXT | {".zip"}))
+            raise SystemExit(f"{src.name}: chỉ nhận video ({exts}) hoặc thư mục ảnh ({', '.join(sorted(IMAGE_EXT))}).")
+    except BaseException:
+        shutil.rmtree(out, ignore_errors=True)
+        raise
+    # File tải qua web được lưu thành "<ngày-giờ>_<tên gốc>": chỉ giữ tên gốc để hiển thị.
+    shown = re.sub(r"^\d{8}-\d{6}(?:-\d+)?_", "", src.name)
+    info.update({"clip_id": cid, "name": args.name or Path(shown).stem, "source": shown, "added": started.isoformat(timespec="seconds")})
+    (out / "source.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{cid}: {info['frames']} ảnh {info['width']}×{info['height']} từ {src.name} → {out / 'images'}")
+
+
+def _save_cvat_task(out: Path, name: str, info: dict, condition: str, person: str) -> None:
+    path = out / "cvat_tasks.json"
+    tasks = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    tasks[name] = {**info, "condition": condition, "person": person, "created": datetime.now().isoformat(timespec="seconds")}
+    path.write_text(json.dumps(tasks, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def cmd_cvat(args, cfg):
+    if args.condition == "nhap" and args.clip[:1] in ("C", "K"):
+        raise SystemExit(f"{args.clip} là clip đo: dùng điều kiện baseline/pilot/doi_chung/hieu_chuan, không dùng 'nhap'.")
     from .cvat import client
 
     name = client.task_name(args.clip, args.condition, args.person)
@@ -202,14 +268,18 @@ def cmd_cvat(args, cfg):
     if args.action == "push":
         images = sorted((out / "images").glob("*.jpg"))
         if not images:
-            raise SystemExit(f"Không có ảnh trong {out / 'images'}. Chạy `trackassist prepare` trước.")
+            raise SystemExit(f"Không có ảnh trong {out / 'images'}. Chạy `trackassist prepare` (hoặc `import`) trước.")
         xml = None
-        if args.condition == "pilot":
+        if args.condition in DRAFT_CONDITIONS:
             xml = _need(out / "pre.xml", "Chạy `trackassist refine` trước.")
         info = client.push(images, name, xml, image_quality=cfg["cvat"]["image_quality"])
+        _save_cvat_task(out, name, info, args.condition, args.person)
         print(f"Đã tạo {name}: {info['url']}")
     elif args.action == "pull":
-        dst = _p(cfg, "exports") / f"{args.clip}_{args.condition}_{args.person}.zip"
+        if args.condition == "nhap":
+            dst = out / f"cvat_{args.person}.zip"  # không vào exports/: dữ liệu tự thêm không dùng để đo
+        else:
+            dst = _p(cfg, "exports") / f"{args.clip}_{args.condition}_{args.person}.zip"
         client.pull(name, dst)
         print(f"Đã xuất {name} → {dst}")
     elif args.action == "roundtrip":
@@ -451,6 +521,18 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("clip", nargs="+", help="mã clip, ví dụ C01 T01")
         p.set_defaults(func=func)
 
+    p = sub.add_parser("import", help="thêm video hoặc bộ ảnh của mình thành clip U01, U02… (không có GT)")
+    p.add_argument("source", help="file video (.mp4…), file .zip ảnh hoặc thư mục ảnh")
+    p.add_argument("--clip", help="mã U01–U99; bỏ trống = mã trống đầu tiên")
+    p.add_argument("--name", help="tên hiển thị")
+    p.add_argument("--start", type=float, default=0.0, help="video: giây bắt đầu")
+    p.add_argument("--duration", type=float, help="video: số giây lấy (mặc định theo config)")
+    p.add_argument("--fps", type=float, help="video: số ảnh mỗi giây (mặc định 5 như BDD100K)")
+    p.add_argument("--every", type=int, default=1, help="ảnh: cứ N ảnh lấy 1")
+    p.add_argument("--max-frames", type=int, help="giới hạn số ảnh")
+    p.add_argument("--max-width", type=int, help="thu nhỏ ảnh rộng hơn số px này (0 = giữ nguyên)")
+    p.set_defaults(func=cmd_import)
+
     p = sub.add_parser("viz", help="vẽ track lên ảnh thành video mp4 (xem lỗi ID bằng mắt)")
     p.add_argument("clip", help="mã clip, ví dụ T01")
     p.add_argument("--stage", default="raw", help="gt | raw | cleaned | pre, hoặc đường dẫn file .json / export .zip")
@@ -461,7 +543,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("cvat", help="đẩy clip/bản nháp lên CVAT, kéo bản đã sửa về")
     p.add_argument("action", choices=["push", "pull", "roundtrip"])
     p.add_argument("--clip", required=True)
-    p.add_argument("--condition", choices=["baseline", "pilot", "doi_chung", "hieu_chuan"], default="pilot")
+    p.add_argument(
+        "--condition",
+        choices=["baseline", "pilot", "doi_chung", "hieu_chuan", "nhap"],
+        default="pilot",
+        help="nhap = bản nháp cho dữ liệu tự thêm/clip thử, không dùng cho clip đo C/K",
+    )
     p.add_argument("--person", required=True, help="TV1..TV3")
     p.add_argument("--xml", help="roundtrip: file XML để thử (mặc định pre.xml của clip)")
     p.set_defaults(func=cmd_cvat)
