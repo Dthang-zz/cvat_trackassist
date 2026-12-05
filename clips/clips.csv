@@ -1,1 +1,13 @@
 clip_id,video_id,frame_start,frame_end,n_tracks_gt,time_of_day,scene,ghi_chu
+C00,b1cd1e94-549d0bfe,130,179,12,day,city,hieu chuan (co ped/rider/bicycle/truck)
+T01,b1ceb32e-51852abe,120,169,14,day,city,tune 1 (6 lop: ped/rider/car/truck/bus/bicycle)
+T02,b215943a-10e44587,0,49,13,day,city,tune 2 (co motorcycle/rider/ped)
+C01,b20b69d2-bd242bf0,50,99,13,day,city,do 1 (pho cong vien + xe dap)
+C02,b1df722f-57d21f3f,20,69,13,day,highway,do 2 (cao toc + nhieu xe tai)
+C03,b22f385b-5d7e5202,40,89,13,day,city,do 3 (nga tu pho dong)
+C04,b21c86ac-71205084,50,99,12,dawn/dusk,city,do 4 (hoang hon duoi cau vuot + bus)
+C05,b2131b7b-e58faab7,50,99,13,night,city,do 5 (pho dem + rider/bicycle)
+C06,b237db93-fab44bf2,60,109,13,day,highway,do 6 (duong lon/cao toc + bus/truck)
+K01,b23b2649-1a78948d,30,79,12,day,city,doi chung 1 (nga tu dai lo)
+K02,b24380ab-63272e5a,90,139,12,night,highway,doi chung 2 (cao toc dem)
+K03,b20d494a-cdebe83e,20,69,12,dawn/dusk,highway,doi chung 3 (hoang hon cau vuot)

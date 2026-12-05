@@ -1,0 +1,7 @@
+﻿clip_id,stage,mota,idf1,num_switches,num_false_positives,num_misses,num_fragmentations,motp,num_objects,num_predictions,num_unique_objects,mostly_tracked,label_acc,n_gt_tracks,n_hyp_tracks,kf_per_track,est_new_tracks,est_new_track_kf,est_fix_kf,est_merges,est_splits,est_deletes,est_total
+T01,raw,0.2588,0.5435,5,80,210,8,0.1115,398,268,14,3,0.984,14,16,19.69,,,,,,,
+T01,cleaned,0.2714,0.5277,0,54,236,0,0.0715,398,216,14,3,1.0,14,6,44,,,,,,,
+T01,pre,0.2714,0.5277,0,54,236,0,0.0712,398,216,14,3,1.0,14,6,4.33,10,53,8,0,0,2,73
+T02,raw,0.5432,0.6154,19,39,148,23,0.2081,451,342,13,4,0.934,13,30,11.67,,,,,,,
+T02,cleaned,0.4324,0.5457,6,35,215,7,0.2034,451,271,13,4,0.9153,13,11,24.64,,,,,,,
+T02,pre,0.4279,0.5457,6,36,216,9,0.2286,451,271,13,4,0.9106,13,11,6.18,6,42,90,5,2,1,146
