@@ -100,19 +100,20 @@ def run_tracker(images_dir: Path, clip_id: str, cfg: dict, work_dir: Path) -> Cl
     tracker_yaml = write_tracker_yaml(cfg["tracker"], work_dir / "tracker.yaml")
     model = YOLO(det["model"])
     per_frame: list[list] = []
-    # persist=True giữ trạng thái tracker giữa các frame trong cùng lời gọi.
-    for result in model.track(
-        source=[str(p) for p in images],
-        stream=True,
-        persist=True,
-        tracker=str(tracker_yaml),
-        conf=det["conf"],
-        iou=det["nms_iou"],
-        imgsz=det["imgsz"],
-        classes=COCO_CLASSES,
-        device=det.get("device") or None,
-        verbose=False,
-    ):
+    # Gọi từng ảnh một: đưa cả danh sách thì ultralytics nạp hết ảnh thành MỘT lô (200 ảnh ≈ 6 GB RAM
+    # → hết bộ nhớ). persist=True giữ trạng thái tracker giữa các lần gọi nên kết quả không đổi.
+    for path in images:
+        result = model.track(
+            source=str(path),
+            persist=True,
+            tracker=str(tracker_yaml),
+            conf=det["conf"],
+            iou=det["nms_iou"],
+            imgsz=det["imgsz"],
+            classes=COCO_CLASSES,
+            device=det.get("device") or None,
+            verbose=False,
+        )[0]
         dets = []
         boxes = result.boxes
         if boxes is not None and boxes.id is not None:
