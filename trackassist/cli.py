@@ -429,9 +429,10 @@ def cmd_report(args, cfg):
     from .report.build import build_report
 
     res = build_report(
-        _p(cfg, "results") / "sessions.csv", _p(cfg, "timesheet"), _p(cfg, "results"), ROOT / "report", cfg["targets"]
+        _p(cfg, "results") / "sessions.csv", _p(cfg, "timesheet"), _p(cfg, "results"), _p(cfg, "report"), cfg["targets"]
     )
-    print(f"{res['sessions']} phiên, {res['pairs']} cặp baseline–pilot → report/results.md, report/results.html")
+    rep = _p(cfg, "report")
+    print(f"{res['sessions']} phiên, {res['pairs']} cặp baseline–pilot → {rep / 'results.md'}, {rep / 'results.html'}")
     for name, ok in res["checks"]:
         print(f"  {'Đạt' if ok else 'Chưa đạt'}: {name}")
     for p in res["problems"]:

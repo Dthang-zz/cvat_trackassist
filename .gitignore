@@ -19,3 +19,6 @@ results/*
 # Trạng thái đồng hồ đang bấm của `trackassist ui` (mỗi máy một file)
 logs/.timer.json
 logs/.timer.tmp
+# Luyện tập (configs/luyen_tap.yaml): không lên git
+exports_luyen_tap/
+logs/timesheet_luyen_tap.csv

@@ -1,0 +1,20 @@
+# Cấu hình LUYỆN TẬP: chạy thử trọn quy trình trên clip P01 mà không lẫn vào số liệu thí nghiệm.
+#   trackassist --config configs/luyen_tap.yaml <lệnh> ...
+# - Tham số tracker/refine giống hệt configs/final.yaml (v0.9-pilot).
+# - Danh sách clip, phân công, export, kết quả và bảng giờ ghi ra file/thư mục riêng.
+# Hướng dẫn từng bước: guideline/HUONG_DAN_LUYEN_TAP.md
+paths:
+  clips_csv: clips/luyen_tap.csv
+  phan_cong: clips/phan_cong_luyen_tap.csv
+  exports: exports_luyen_tap
+  results: results/luyen_tap
+  report: results/luyen_tap/report
+  timesheet: logs/timesheet_luyen_tap.csv
+
+# --- chép từ configs/final.yaml, giữ đồng bộ nếu final.yaml đổi ---
+refine:
+  filter:
+    min_len: 8
+    min_score: 0.15
+  stitch:
+    max_center_dist: 0.0

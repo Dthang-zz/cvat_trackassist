@@ -5,6 +5,7 @@ paths:
   runs: runs              # đầu ra theo clip: runs/<clip>/...
   exports: exports        # file xuất từ CVAT: <clip>_<dieu_kien>_<nguoi>.zip
   results: results
+  report: report          # report/results.md, .html (luyện tập ghi ra chỗ khác)
   clips_csv: clips/clips.csv
   phan_cong: clips/phan_cong.csv   # ai làm phiên nào (bảng Thiết kế thí nghiệm)
   timesheet: logs/timesheet.csv
