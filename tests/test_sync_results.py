@@ -48,7 +48,7 @@ def _write(path, rows):
 
 
 def _cfg(tmp_path):
-    """Một clip đo C01 (3 frame, có GT và bản nháp), phân công baseline TV1 / pilot TV2."""
+    """Một clip đo C01 (3 frame, có GT và bản nháp), phân công baseline / pilot."""
     cfg = load_config()
     cfg["paths"] = {
         "runs": str(tmp_path / "runs"),
@@ -61,7 +61,7 @@ def _cfg(tmp_path):
         "uploads": str(tmp_path / "uploads"),
     }
     (tmp_path / "clips.csv").write_text("clip_id,video_id,frame_start,frame_end\nC01,v,0,2\n", encoding="utf-8")
-    (tmp_path / "phan_cong.csv").write_text("clip_id,dieu_kien,nguoi\nC01,baseline,TV1\nC01,pilot,TV2\n", encoding="utf-8")
+    (tmp_path / "phan_cong.csv").write_text("clip_id,dieu_kien\nC01,baseline\nC01,pilot\n", encoding="utf-8")
     out = tmp_path / "runs" / "C01"
     (out / "images").mkdir(parents=True)
     for f in range(3):
@@ -76,7 +76,7 @@ def _cfg(tmp_path):
 
 
 def test_replace_with_history_keeps_previous_pull(tmp_path):
-    dst = tmp_path / "exports" / "C01_pilot_TV1.zip"
+    dst = tmp_path / "exports" / "C01_pilot.zip"
     dst.parent.mkdir()
     (tmp_path / "a.zip").write_bytes(b"lan1")
     assert replace_with_history(tmp_path / "a.zip", dst) is None
@@ -84,9 +84,9 @@ def test_replace_with_history_keeps_previous_pull(tmp_path):
     old = replace_with_history(tmp_path / "b.zip", dst)
     assert dst.read_bytes() == b"lan2"
     assert old.parent.name == "_history" and old.read_bytes() == b"lan1"
-    assert old.name.startswith("C01_pilot_TV1_")
+    assert old.name.startswith("C01_pilot_")
     # _history/ không bị `eval` quét (chỉ quét exports/*.zip)
-    assert sorted(p.name for p in (tmp_path / "exports").glob("*.zip")) == ["C01_pilot_TV1.zip"]
+    assert sorted(p.name for p in (tmp_path / "exports").glob("*.zip")) == ["C01_pilot.zip"]
 
 
 # ------------------------------------------------------------------ eval: không GT, bản nháp, file hỏng
@@ -102,13 +102,13 @@ def test_eval_handles_no_gt_nhap_exports_and_bad_files(tmp_path):
     save_clip(gt, runs / "C01" / "gt.json")
     pre = Clip("C01", 1280, 720, 30, [sparsify_track(t, 30) for t in gt.tracks])
     save_clip(pre, runs / "C01" / "pre.json")
-    _zip(pre, tmp_path / "exports" / "C01_pilot_TV1.zip")
+    _zip(pre, tmp_path / "exports" / "C01_pilot.zip")
     upre = Clip("U01", 1280, 720, 30, [sparsify_track(t, 30) for t in _clip("U01").tracks])
     save_clip(upre, runs / "U01" / "pre.json")
     edited = Clip("U01", 1280, 720, 30, upre.tracks[:1])  # người sửa xoá 1 track
-    _zip(edited, runs / "U01" / "cvat_TV2.zip")
+    _zip(edited, runs / "U01" / "cvat.zip")
     # file hỏng: sai số frame so với GT → bị bỏ qua, không chặn file khác
-    _zip(_clip("C02", 10), tmp_path / "exports" / "C02_baseline_TV3.zip")
+    _zip(_clip("C02", 10), tmp_path / "exports" / "C02_baseline.zip")
     save_clip(_clip("C02"), runs / "C02" / "gt.json")
 
     with pytest.raises(SystemExit, match="1 file không chấm được"):
@@ -118,12 +118,13 @@ def test_eval_handles_no_gt_nhap_exports_and_bad_files(tmp_path):
     assert float(main_rows[0]["mota"]) == pytest.approx(1.0) and main_rows[0]["kf_kept_ratio"] == "1.0"
     assert main_rows[0]["co_gt"] == "1" and main_rows[0]["danh_gia_luc"]
     nhap = list(csv.DictReader((tmp_path / "results" / "nhap_sessions.csv").open(encoding="utf-8-sig")))
-    assert [(r["clip_id"], r["dieu_kien"], r["nguoi"]) for r in nhap] == [("U01", "nhap", "TV2")]
+    assert [(r["clip_id"], r["dieu_kien"]) for r in nhap] == [("U01", "nhap")]
+    assert "nguoi" not in nhap[0]
     assert nhap[0]["co_gt"] == "0" and not nhap[0].get("mota")
     assert nhap[0]["edits_tracks_deleted"] == "1" and float(nhap[0]["kf_kept_ratio"]) == pytest.approx(0.5, abs=0.15)
 
     # Chấm lại một file: giữ nguyên dòng của file khác
-    assert main(["--config", str(cfg_path), "eval", "--export", str(runs / "U01" / "cvat_TV2.zip")]) == 0
+    assert main(["--config", str(cfg_path), "eval", "--export", str(runs / "U01" / "cvat.zip")]) == 0
     assert len(list(csv.DictReader((tmp_path / "results" / "sessions.csv").open(encoding="utf-8-sig")))) == 1
 
 
@@ -144,13 +145,13 @@ def test_cvat_changes_states(tmp_path):
         tmp_path,
         "C01",
         {
-            "N1-02A_C01_baseline_TV1": {"task_id": 1, "condition": "baseline", "person": "TV1", "pushed_updated": t0},
-            "N1-02A_C01_pilot_TV2": {"task_id": 2, "condition": "pilot", "person": "TV2", "pushed_updated": t0, "pulled_updated": t0},
-            "N1-02A_C01_doi_chung_TV3": {"task_id": 3, "condition": "doi_chung", "person": "TV3", "pulled_updated": t0},
-            "N1-02A_C01_hieu_chuan_TV1": {"task_id": 4, "condition": "hieu_chuan", "person": "TV1"},
-            "N1-02A_C01_hieu_chuan_TV2": {"task_id": 5, "condition": "hieu_chuan", "person": "TV2", "pushed_updated": t0},
+            "N1-02A_C01_baseline": {"task_id": 1, "condition": "baseline", "pushed_updated": t0},
+            "N1-02A_C01_pilot": {"task_id": 2, "condition": "pilot", "pushed_updated": t0, "pulled_updated": t0},
+            "N1-02A_C01_doi_chung": {"task_id": 3, "condition": "doi_chung", "pulled_updated": t0},
+            "N1-02A_C01_hieu_chuan": {"task_id": 4, "condition": "hieu_chuan"},
         },
     )
+    _task_file(tmp_path, "T01", {"N1-02A_T01_pilot": {"task_id": 5, "condition": "pilot", "pushed_updated": t0}})
     updates = {
         1: "2026-12-08T09:00:00.000000Z",  # cùng thời điểm, dạng REST "Z": chưa ai lưu
         2: "2026-12-08T09:59:30.000000Z",  # vừa lưu 30 giây trước: có thay đổi nhưng chưa đứng yên đủ lâu
@@ -158,33 +159,33 @@ def test_cvat_changes_states(tmp_path):
         4: "2026-12-08T09:30:00Z",  # đã lưu, chưa kéo lần nào
     }
     st = {t["name"]: t for t in cvat_changes(cfg, updates, None, now)}
-    assert st["N1-02A_C01_baseline_TV1"]["state"] == "chua_sua"
-    assert st["N1-02A_C01_pilot_TV2"]["state"] == "co_thay_doi" and not st["N1-02A_C01_pilot_TV2"]["auto_ok"]
-    assert st["N1-02A_C01_doi_chung_TV3"]["state"] == "moi_nhat"
-    assert st["N1-02A_C01_hieu_chuan_TV1"]["state"] == "chua_keo" and st["N1-02A_C01_hieu_chuan_TV1"]["auto_ok"]
-    assert st["N1-02A_C01_hieu_chuan_TV2"]["state"] == "khong_thay"
+    assert st["N1-02A_C01_baseline"]["state"] == "chua_sua"
+    assert st["N1-02A_C01_pilot"]["state"] == "co_thay_doi" and not st["N1-02A_C01_pilot"]["auto_ok"]
+    assert st["N1-02A_C01_doi_chung"]["state"] == "moi_nhat"
+    assert st["N1-02A_C01_hieu_chuan"]["state"] == "chua_keo" and st["N1-02A_C01_hieu_chuan"]["auto_ok"]
+    assert st["N1-02A_T01_pilot"]["state"] == "khong_thay"
     # Phiên đang bấm giờ: không tự kéo về
-    timer = {"active": True, "clip_id": "C01", "dieu_kien": "hieu_chuan", "nguoi": "TV1"}
+    timer = {"active": True, "clip_id": "C01", "dieu_kien": "hieu_chuan"}
     st = {t["name"]: t for t in cvat_changes(cfg, updates, timer, now)}
-    assert st["N1-02A_C01_hieu_chuan_TV1"]["dang_bam_gio"] and not st["N1-02A_C01_hieu_chuan_TV1"]["auto_ok"]
-    assert st["N1-02A_C01_pilot_TV2"]["idle_seconds"] == 30
+    assert st["N1-02A_C01_hieu_chuan"]["dang_bam_gio"] and not st["N1-02A_C01_hieu_chuan"]["auto_ok"]
+    assert st["N1-02A_C01_pilot"]["idle_seconds"] == 30
 
 
 # ------------------------------------------------------------------ bảng kết quả
 
 
-def _session_row(cond, person, mota, edits, **kw):
-    return {"clip_id": "C01", "nguoi": person, "dieu_kien": cond, "export": f"C01_{cond}_{person}.zip", "mota": mota, "idf1": mota,
+def _session_row(cond, mota, edits, **kw):
+    return {"clip_id": "C01", "dieu_kien": cond, "export": f"C01_{cond}.zip", "mota": mota, "idf1": mota,
             "num_switches": 1, "num_false_positives": 2, "num_misses": 3, "edits_total": edits, "co_gt": 1,
             "danh_gia_luc": "2099-01-01T00:00:00", **kw}
 
 
 def test_results_hide_quality_until_session_logged_and_compare_pairs(tmp_path):
     cfg = _cfg(tmp_path)
-    _write(tmp_path / "results" / "sessions.csv", [_session_row("baseline", "TV1", 0.8, 100), _session_row("pilot", "TV2", 0.79, 40, kf_kept_ratio=0.6)])
+    _write(tmp_path / "results" / "sessions.csv", [_session_row("baseline", 0.8, 100), _session_row("pilot", 0.79, 40, kf_kept_ratio=0.6)])
     ts = tmp_path / "logs" / "timesheet.csv"
     ts.parent.mkdir(parents=True)
-    ts.write_text("clip_id,nguoi,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\nC01,TV1,baseline,2026-12-08 14:00,2026-12-08 14:40,0,1,\n", encoding="utf-8")
+    ts.write_text("clip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\nC01,baseline,2026-12-08 14:00,2026-12-08 14:40,0,1,\n", encoding="utf-8")
 
     res = results(cfg, TARGETS)
     by = {r["dieu_kien"]: r for r in res["rows"]}
@@ -196,7 +197,7 @@ def test_results_hide_quality_until_session_logged_and_compare_pairs(tmp_path):
     assert not by["baseline"]["gt_viz"]  # C01: chưa xong mọi phiên → chưa xem GT
 
     with ts.open("a", encoding="utf-8") as fh:
-        fh.write("C01,TV2,pilot,2026-12-08 15:00,2026-12-08 15:20,0,1,\n")
+        fh.write("C01,pilot,2026-12-08 15:00,2026-12-08 15:20,0,1,\n")
     res = results(cfg, TARGETS)
     p = next(r for r in res["rows"] if r["dieu_kien"] == "pilot")
     assert p["quality"]["mota"] == 0.79 and p["draft"] is not None
@@ -205,26 +206,26 @@ def test_results_hide_quality_until_session_logged_and_compare_pairs(tmp_path):
     assert p["gt_viz"]  # mọi phiên trong phân công đã ghi xong
 
     # Đang bấm giờ một phiên → ẩn điểm của phiên đó
-    timer = {"active": True, "clip_id": "C01", "dieu_kien": "pilot", "nguoi": "TV2"}
+    timer = {"active": True, "clip_id": "C01", "dieu_kien": "pilot"}
     p = next(r for r in results(cfg, TARGETS, timer)["rows"] if r["dieu_kien"] == "pilot")
     assert p["dang_bam_gio"] and p["quality"] is None
 
 
 def test_results_lists_pushed_tasks_and_stale_evaluations(tmp_path):
     cfg = _cfg(tmp_path)
-    _task_file(tmp_path, "C01", {"N1-02A_C01_pilot_TV2": {"task_id": 9, "url": "http://x/tasks/9/jobs/9", "condition": "pilot", "person": "TV2"}})
-    _task_file(tmp_path, "U01", {"N1-02A_U01_nhap_TV1": {"task_id": 8, "condition": "nhap", "person": "TV1"}})
+    _task_file(tmp_path, "C01", {"N1-02A_C01_pilot": {"task_id": 9, "url": "http://x/tasks/9/jobs/9", "condition": "pilot"}})
+    _task_file(tmp_path, "U01", {"N1-02A_U01_nhap": {"task_id": 8, "condition": "nhap"}})
     res = results(cfg, TARGETS)
     rows = {r["key"]: r for r in res["rows"]}
-    assert set(rows) == {"C01|baseline|TV1", "C01|pilot|TV2"}  # phiên trong phân công cũng có dòng
-    assert rows["C01|baseline|TV1"]["chua_lam"]
-    row = rows["C01|pilot|TV2"]
+    assert set(rows) == {"C01|baseline", "C01|pilot"}  # phiên trong phân công cũng có dòng
+    assert rows["C01|baseline"]["chua_lam"]
+    row = rows["C01|pilot"]
     assert not row["co_danh_gia"] and not row["chua_lam"] and row["task"]["url"].endswith("/9")
-    assert [r["key"] for r in res["nhap"]] == ["U01|nhap|TV1"]
+    assert [r["key"] for r in res["nhap"]] == ["U01|nhap"]
     # Kéo về bằng terminal mà chưa chấm: báo cần chấm lại
-    _zip(_clip(), tmp_path / "exports" / "C01_pilot_TV2.zip")
-    row = next(r for r in results(cfg, TARGETS)["rows"] if r["key"] == "C01|pilot|TV2")
-    assert row["export"] == "C01_pilot_TV2.zip" and row["can_cham_lai"]
+    _zip(_clip(), tmp_path / "exports" / "C01_pilot.zip")
+    row = next(r for r in results(cfg, TARGETS)["rows"] if r["key"] == "C01|pilot")
+    assert row["export"] == "C01_pilot.zip" and row["can_cham_lai"]
 
 
 # ------------------------------------------------------------------ API
@@ -261,28 +262,28 @@ def test_api_sync_commands_gt_gate_and_timer_stop_triggers_sync(tmp_path):
     from trackassist.ui.server import RunRequest, _commands, create_app
 
     cfg = _cfg(tmp_path)
-    _, cmds = _commands(RunRequest(action="sync", clip="C01", condition="pilot", person="TV2"), cfg)
-    assert cmds[0] == ["cvat", "pull", "--clip", "C01", "--condition", "pilot", "--person", "TV2"]
-    assert cmds[1][:2] == ["eval", "--export"] and cmds[1][2].endswith("C01_pilot_TV2.zip")
-    _, cmds = _commands(RunRequest(action="sync", clip="U01", condition="nhap", person="TV1"), cfg)
-    assert cmds[1][2].replace("\\", "/").endswith("runs/U01/cvat_TV1.zip")
+    _, cmds = _commands(RunRequest(action="sync", clip="C01", condition="pilot"), cfg)
+    assert cmds[0] == ["cvat", "pull", "--clip", "C01", "--condition", "pilot"]
+    assert cmds[1][:2] == ["eval", "--export"] and cmds[1][2].endswith("C01_pilot.zip")
+    _, cmds = _commands(RunRequest(action="sync", clip="U01", condition="nhap"), cfg)
+    assert cmds[1][2].replace("\\", "/").endswith("runs/U01/cvat.zip")
 
     runner = FakeRunner()
     client = TestClient(create_app(cfg, runner=runner))
-    assert client.post("/api/run", json={"action": "viz_export", "clip": "C01", "condition": "pilot", "person": "TV2"}).status_code == 400
+    assert client.post("/api/run", json={"action": "viz_export", "clip": "C01", "condition": "pilot"}).status_code == 400
     assert client.post("/api/run", json={"action": "viz_gt", "clip": "C01"}).status_code == 400  # C01 chưa xong mọi phiên
     (tmp_path / "runs" / "C01" / "viz_gt.mp4").write_bytes(b"x")
-    (tmp_path / "runs" / "C01" / "viz_C01_pilot_TV2.mp4").write_bytes(b"x")
+    (tmp_path / "runs" / "C01" / "viz_C01_pilot.mp4").write_bytes(b"x")
     assert client.get("/files/C01/viz_gt.mp4").status_code == 403
-    assert client.get("/files/C01/viz_C01_pilot_TV2.mp4").status_code == 200
+    assert client.get("/files/C01/viz_C01_pilot.mp4").status_code == 200
     assert client.get("/files/C01/viz_..%2Fgt.mp4").status_code == 404
 
     # Kết thúc phiên: chưa có task CVAT → báo bỏ qua; có task → tự kéo về và chấm
-    client.post("/api/timer/start", json={"clip_id": "C01", "nguoi": "TV1", "dieu_kien": "baseline"})
+    client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "baseline"})
     r = client.post("/api/timer/stop", json={"xong": True}).json()
     assert "skipped" in r["sync"] and runner.started == []
-    _task_file(tmp_path, "C01", {"N1-02A_C01_pilot_TV2": {"task_id": 9, "condition": "pilot", "person": "TV2"}})
-    client.post("/api/timer/start", json={"clip_id": "C01", "nguoi": "TV2", "dieu_kien": "pilot"})
+    _task_file(tmp_path, "C01", {"N1-02A_C01_pilot": {"task_id": 9, "condition": "pilot"}})
+    client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "pilot"})
     r = client.post("/api/timer/stop", json={"xong": True}).json()
     assert r["sync"]["job"]["status"] == "running"
     (title, cmds, clip), = runner.started
@@ -290,7 +291,7 @@ def test_api_sync_commands_gt_gate_and_timer_stop_triggers_sync(tmp_path):
 
     res = client.get("/api/results").json()
     # Phiên 0 phút bị timesheet coi là lỗi (hiện ở mục cần kiểm lại); phiên có task CVAT vẫn có dòng.
-    assert {r["key"] for r in res["rows"]} == {"C01|baseline|TV1", "C01|pilot|TV2"}
+    assert {r["key"] for r in res["rows"]} == {"C01|baseline", "C01|pilot"}
     assert len(res["timesheet_problems"]) == 2
     assert client.get("/report").status_code == 404
 
@@ -309,7 +310,7 @@ def test_practice_config_hides_and_refuses_measured_clips(tmp_path):
     client = TestClient(create_app(cfg, runner=FakeRunner()))
     ov = client.get("/api/overview").json()
     assert [c["clip_id"] for c in ov["clips"]] == ["P01", "U01"] and ov["ui_build"]
-    r = client.post("/api/run", json={"action": "cvat_push", "clip": "C01", "condition": "pilot", "person": "TV1"})
+    r = client.post("/api/run", json={"action": "cvat_push", "clip": "C01", "condition": "pilot"})
     assert r.status_code == 400 and "clip đo" in r.json()["detail"]
-    r = client.post("/api/run", json={"action": "cvat_push", "clip": "P01", "condition": "pilot", "person": "TV1"})
+    r = client.post("/api/run", json={"action": "cvat_push", "clip": "P01", "condition": "pilot"})
     assert r.status_code == 200

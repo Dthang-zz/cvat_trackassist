@@ -53,8 +53,8 @@ trackassist ui            # mở http://127.0.0.1:8765 (chỉ máy mình truy c�
 ```
 
 - **Clip:** mỗi clip một dòng. Dải 4 đoạn Chuẩn bị → Track → Dọn dẹp → QC: xanh là đã chạy, sọc vàng là *cũ* (bước trước vừa chạy lại), viền đứt là chưa chạy. Bấm một đoạn để chạy bước đó, **Chạy tiếp** để chạy các bước còn lại, **CVAT** để đẩy task hoặc kéo export về. Log hiện ở cuối trang. Nút gọi đúng lệnh `trackassist` như ở terminal, nên chạy kiểu nào cũng ra cùng file.
-- **Thêm dữ liệu:** tải lên video (.mp4, .mov, .avi, .mkv, .webm) hoặc file .zip ảnh. Tool tách ảnh thành clip U01, U02… (mặc định 10 giây × 5 ảnh/giây), tự chạy Track → Dọn dẹp → QC rồi đẩy task có sẵn bản nháp lên CVAT (`N1-02A_U01_nhap_<người>`) và mở job trong tab mới. Dữ liệu này không có GT nên không dùng cho phiên đo; file gốc lưu ở `data/uploads/`, bản kéo về lưu ở `runs/U01/`, không vào `exports/`.
-- **Bấm giờ:** chọn "Bạn là", chọn phiên của mình (theo `clips/phan_cong.csv`), tick hai ô kiểm, rồi bấm **Bắt đầu bấm giờ** khi job CVAT đã tải xong ảnh. Có Nghỉ / Làm tiếp. **Kết thúc phiên** → chọn Xong hoặc Chưa xong, ghi chú → ghi một dòng vào `logs/timesheet.csv`. Mốc giờ do máy chủ ghi trong `logs/.timer.json`, nên đóng trang hay tắt máy chủ không mất giờ. Cảnh báo khi còn 5 phút và khi đủ 60 phút.
+- **Thêm dữ liệu:** tải lên video (.mp4, .mov, .avi, .mkv, .webm) hoặc file .zip ảnh. Tool tách ảnh thành clip U01, U02… (mặc định 10 giây × 5 ảnh/giây), tự chạy Track → Dọn dẹp → QC rồi đẩy task có sẵn bản nháp lên CVAT (`N1-02A_U01_nhap`) và mở job trong tab mới. Dữ liệu này không có GT nên không dùng cho phiên đo; file gốc lưu ở `data/uploads/`, bản kéo về lưu ở `runs/U01/`, không vào `exports/`.
+- **Bấm giờ:** chọn một phiên (clip + điều kiện, theo `clips/phan_cong.csv`), tick hai ô kiểm, rồi bấm **Bắt đầu bấm giờ** khi job CVAT đã tải xong ảnh. Có Nghỉ / Làm tiếp. **Kết thúc phiên** → chọn Xong hoặc Chưa xong, ghi chú → ghi một dòng vào `logs/timesheet.csv`. Mốc giờ do máy chủ ghi trong `logs/.timer.json`, nên đóng trang hay tắt máy chủ không mất giờ. Cảnh báo khi còn 5 phút và khi đủ 60 phút.
 - Dùng màn Bấm giờ cho **mọi** phiên từ baseline (07/12), để baseline, pilot và đối chứng được đo cùng một cách.
 - **Kết quả:** mỗi phiên một dòng: thời gian (timesheet), số thao tác, tỷ lệ keyframe nháp được giữ nguyên, và nếu clip có GT thì MOTA/IDF1/IDSW/thừa/sót kèm so với bản nháp và với phiên gán tay cùng clip. Có khung 5 tiêu chí Đạt/Chưa đạt của báo cáo. Clip không có GT (U..) chỉ đo công sửa, lưu riêng ở `results/nhap_sessions.csv`. Điểm so với GT bị ẩn khi phiên còn đang bấm giờ hoặc chưa ghi timesheet; ở clip C/K, điểm của người khác bị ẩn tới khi bạn xong phiên của mình.
 - **Đồng bộ CVAT:** bấm **Kết thúc phiên** là tool tự kéo bản đã sửa về và chấm. Giao diện hỏi CVAT mỗi 30 giây; phiên vừa được lưu trên CVAT hiện "Có thay đổi mới" và nút **Cập nhật** (kéo về + chấm lại). Bật **Tự cập nhật từ CVAT** để tool tự làm việc này khi job đã đứng yên 1 phút (không động tới phiên đang bấm giờ). Kéo về nhiều lần được: bản trước lưu ở `_history/`.
@@ -70,9 +70,9 @@ trackassist ui            # mở http://127.0.0.1:8765 (chỉ máy mình truy c�
 | `trackassist qc C01 ...` | `review.csv` + `timeline.html` cho người sửa | TV3 |
 | `trackassist import video.mp4 [--start 0 --duration 10 --fps 5]` | Thêm video hoặc .zip ảnh của mình thành clip U01, U02… (không có GT, chỉ để thử tool và demo). Đẩy lên CVAT bằng `cvat push --condition nhap`; CLI chặn `nhap` với clip C/K | — |
 | `trackassist viz T01 --stage raw` | Vẽ track lên ảnh thành `runs/T01/viz_raw.mp4` (màu theo ID, nét dày = keyframe). `--stage` nhận `gt`/`raw`/`cleaned`/`pre` hoặc file export `.zip`. Clip C/K/C00 bị chặn xem GT nếu thiếu `--allow-gt` | TV3 |
-| `trackassist cvat push --clip C01 --condition pilot --person TV2` | Tạo task `N1-02A_C01_pilot_TV2`, tải ảnh, import `pre.xml` (baseline: task trống) | TV3 |
-| `trackassist cvat pull --clip C01 --condition pilot --person TV2` | Xuất CVAT for video 1.1 → `exports/C01_pilot_TV2.zip` | TV3 |
-| `trackassist cvat roundtrip --clip T01 --person TV3` | W1-08: đẩy XML lên rồi kéo về ngay, báo keyframe/cờ có khớp không | TV3 |
+| `trackassist cvat push --clip C01 --condition pilot` | Tạo task `N1-02A_C01_pilot`, tải ảnh, import `pre.xml` (baseline: task trống) | TV3 |
+| `trackassist cvat pull --clip C01 --condition pilot` | Xuất CVAT for video 1.1 → `exports/C01_pilot.zip` (bản cũ chuyển vào `exports/_history/`) | TV3 |
+| `trackassist cvat roundtrip --clip T01` | W1-08: đẩy XML lên rồi kéo về ngay, báo keyframe/cờ có khớp không | TV3 |
 | `trackassist eval [--export ...]` | MOTA, IDF1, IDSW so với GT + đếm thao tác → `results/sessions.csv` | TV1 |
 | `trackassist eval --machine [--clip ...]` | Đo raw / sau dọn dẹp / sau thưa hoá so với GT, không cần người → `results/machine.csv` | TV1 |
 | `trackassist sweep --clip T01 T02` | Dò tham số theo `configs/sweep.yaml`, chọn theo công sửa ước lượng → `results/sweep_best.yaml` | TV2 |
@@ -89,10 +89,10 @@ trackassist prepare --clip C01
 trackassist --config configs/final.yaml track C01
 trackassist --config configs/final.yaml refine C01
 trackassist qc C01
-trackassist cvat push --clip C01 --condition pilot --person TV2
-# TV2 sửa trên CVAT, bấm giờ, ghi logs/timesheet.csv
-trackassist cvat pull --clip C01 --condition pilot --person TV2
-trackassist eval --export exports/C01_pilot_TV2.zip
+trackassist cvat push --clip C01 --condition pilot
+# sửa trên CVAT, bấm giờ, ghi logs/timesheet.csv
+trackassist cvat pull --clip C01 --condition pilot
+trackassist eval --export exports/C01_pilot.zip
 trackassist report
 ```
 

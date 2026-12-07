@@ -82,19 +82,19 @@ def list_tasks(cfg: dict) -> list[dict]:
         except (OSError, ValueError):
             continue
         for name, t in sorted(tasks.items()):
-            if not (t.get("condition") and t.get("person")):
+            if not t.get("condition"):
                 continue
             out.append({"clip_id": clip, "name": name, **t})
     return out
 
 
-def _key(clip: str, cond: str, person: str) -> str:
-    return f"{clip}|{cond}|{person}"
+def _key(clip: str, cond: str) -> str:
+    return f"{clip}|{cond}"
 
 
 def _timer_key(timer_state: dict | None) -> str | None:
     if timer_state and timer_state.get("active"):
-        return _key(timer_state["clip_id"], timer_state["dieu_kien"], timer_state["nguoi"])
+        return _key(timer_state["clip_id"], timer_state["dieu_kien"])
     return None
 
 
@@ -120,14 +120,13 @@ def cvat_changes(cfg: dict, updates: dict[int, str], timer_state: dict | None = 
             state = "chua_sua"
         else:
             state = "chua_keo"
-        key = _key(t["clip_id"], t["condition"], t["person"])
+        key = _key(t["clip_id"], t["condition"])
         out.append(
             {
                 "key": key,
                 "clip_id": t["clip_id"],
                 "name": t["name"],
                 "condition": t["condition"],
-                "person": t["person"],
                 "url": t.get("url"),
                 "state": state,
                 "cvat_updated": cvat_upd.isoformat() if cvat_upd else None,
@@ -152,7 +151,7 @@ def _timesheet(cfg: dict) -> tuple[dict, list[str]]:
     if not ts.is_file():
         return {}, []
     sessions, problems = read_timesheet(ts)
-    return {_key(s.clip_id, s.dieu_kien, s.nguoi): s for s in sessions}, problems
+    return {_key(s.clip_id, s.dieu_kien): s for s in sessions}, problems
 
 
 def _plan(cfg: dict) -> list[dict]:
@@ -171,7 +170,7 @@ def gt_viz_allowed(cfg: dict, clip: str, plan: list[dict] | None = None, times: 
     if not mine:
         return False
     for p in mine:
-        s = times.get(_key(clip, p["dieu_kien"].strip(), p["nguoi"].strip()))
+        s = times.get(_key(clip, p["dieu_kien"].strip()))
         if not (s and s.xong):
             return False
     return True
@@ -203,9 +202,9 @@ def draft_metrics(cfg: dict, clip: str) -> dict | None:
 
 
 def _row(cfg: dict, r: dict | None, task: dict | None, sess, key: str, active: str | None, gt_ok: dict) -> dict:
-    clip, cond, person = key.split("|")
+    clip, cond = key.split("|")
     r = r or {}
-    exp = Path(task["export"]) if task and task.get("export") else export_path(cfg, clip, cond, person)
+    exp = Path(task["export"]) if task and task.get("export") else export_path(cfg, clip, cond)
     evaluated = parse_ts(r.get("danh_gia_luc")) if r else None
     exp_m = datetime.fromtimestamp(exp.stat().st_mtime).astimezone() if exp.is_file() else None
     viz_name = f"viz_{exp.stem}.mp4"
@@ -215,7 +214,6 @@ def _row(cfg: dict, r: dict | None, task: dict | None, sess, key: str, active: s
         "key": key,
         "clip_id": clip,
         "dieu_kien": cond,
-        "nguoi": person,
         "co_danh_gia": has_eval,
         # Phiên mới chỉ có trong bảng phân công: chưa đẩy task, chưa bấm giờ, chưa có bản kéo về.
         "chua_lam": not has_eval and task is None and sess is None,
@@ -249,21 +247,21 @@ def results(cfg: dict, targets: dict, timer_state: dict | None = None) -> dict:
     from ..report.build import paired_table, summarize
 
     res_dir = _p(cfg, "results")
-    main = {_key(r["clip_id"], r["dieu_kien"], r["nguoi"]): r for r in _read_csv(res_dir / "sessions.csv")}
-    nhap = {_key(r["clip_id"], r["dieu_kien"], r["nguoi"]): r for r in _read_csv(res_dir / "nhap_sessions.csv")}
-    tasks = {_key(t["clip_id"], t["condition"], t["person"]): t for t in list_tasks(cfg)}
+    main = {_key(r["clip_id"], r["dieu_kien"]): r for r in _read_csv(res_dir / "sessions.csv")}
+    nhap = {_key(r["clip_id"], r["dieu_kien"]): r for r in _read_csv(res_dir / "nhap_sessions.csv")}
+    tasks = {_key(t["clip_id"], t["condition"]): t for t in list_tasks(cfg)}
     times, problems = _timesheet(cfg)
     plan = _plan(cfg)
     active = _timer_key(timer_state)
 
-    planned = {_key(r["clip_id"].strip(), r["dieu_kien"].strip(), r["nguoi"].strip()) for r in plan}
+    planned = {_key(r["clip_id"].strip(), r["dieu_kien"].strip()) for r in plan}
     keys_main = set(main) | set(times) | planned | {k for k, t in tasks.items() if t["condition"] != "nhap"}
     keys_nhap = set(nhap) | {k for k, t in tasks.items() if t["condition"] == "nhap"}
     clips = {k.split("|")[0] for k in keys_main | keys_nhap}
     gt_ok = {c: gt_viz_allowed(cfg, c, plan, times) for c in clips}
 
     order = {"hieu_chuan": 0, "baseline": 1, "pilot": 2, "doi_chung": 3, "nhap": 4}
-    sort = lambda k: (k.split("|")[0], order.get(k.split("|")[1], 9), k.split("|")[2])  # noqa: E731
+    sort = lambda k: (k.split("|")[0], order.get(k.split("|")[1], 9))  # noqa: E731
     rows = [_row(cfg, main.get(k), tasks.get(k), times.get(k), k, active, gt_ok) for k in sorted(keys_main, key=sort)]
     nrows = [_row(cfg, nhap.get(k), tasks.get(k), None, k, active, gt_ok) for k in sorted(keys_nhap, key=sort)]
 

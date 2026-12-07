@@ -26,7 +26,7 @@ from ..io.media import VIDEO_EXT
 from .jobs import JobRunner
 from .results import cvat_changes, gt_viz_allowed, list_tasks, results
 from .status import MEASURED_PREFIX, OPENABLE, _read_csv, clip_status, overview
-from .timer import CLIP_RE, PERSON_RE, SessionTimer, TimerError
+from .timer import CLIP_RE, SessionTimer, TimerError
 
 STATIC = Path(__file__).parent / "static"
 VIZ_STAGES = ("raw", "cleaned", "pre")
@@ -40,7 +40,6 @@ class RunRequest(BaseModel):
     action: str
     clip: str | None = None
     condition: str | None = None
-    person: str | None = None
     stage: str | None = None
 
 
@@ -52,12 +51,10 @@ class AddClip(BaseModel):
     fps: float | None = None
     max_frames: int | None = None
     auto: bool = True
-    person: str | None = None
 
 
 class TimerStart(BaseModel):
     clip_id: str
-    nguoi: str
     dieu_kien: str
 
 
@@ -101,24 +98,22 @@ def _commands(req: RunRequest, cfg: dict) -> tuple[str, list[list[str]]]:
             raise _bad(f"{clip}: chưa được xem GT (cần gt.json và mọi phiên trên clip đã ghi xong).")
         return f"Vẽ video GT {clip}", [["viz", clip, "--stage", "gt", "--allow-gt"]]
     if a in ("cvat_push", "cvat_pull", "sync", "viz_export"):
-        cond, person = (req.condition or "").strip(), (req.person or "").strip()
+        cond = (req.condition or "").strip()
         if cond not in CONDITIONS | {"nhap"}:
             raise _bad("Chọn điều kiện của phiên.")
         if cond == "nhap" and clip[:1] in ("C", "K"):
             raise _bad(f"{clip} là clip đo: không đẩy dạng bản nháp tự do.")
-        if not PERSON_RE.match(person):
-            raise _bad("Chọn người làm phiên.")
-        exp = export_path(cfg, clip, cond, person)
+        exp = export_path(cfg, clip, cond)
         if a == "sync":
             # Kéo bản mới nhất về (bản cũ vào _history/) rồi chấm lại đúng file đó.
-            return f"Cập nhật từ CVAT: {clip} {cond} {person}", [
-                ["cvat", "pull", "--clip", clip, "--condition", cond, "--person", person],
+            return f"Cập nhật từ CVAT: {clip} {cond}", [
+                ["cvat", "pull", "--clip", clip, "--condition", cond],
                 ["eval", "--export", str(exp)],
             ]
         if a == "viz_export":
             if not exp.is_file():
                 raise _bad(f"Chưa có {exp.name}: bấm Cập nhật để kéo bản đã sửa về trước.")
-            return f"Vẽ video bản đã sửa {clip} {cond} {person}", [["viz", clip, "--stage", str(exp)]]
+            return f"Vẽ video bản đã sửa {clip} {cond}", [["viz", clip, "--stage", str(exp)]]
         verb = "push" if a == "cvat_push" else "pull"
         if verb == "push" and clip[:1] in MEASURED_PREFIX:
             listed = {r["clip_id"] for r in _read_csv(_p(cfg, "clips_csv"))}
@@ -127,8 +122,8 @@ def _commands(req: RunRequest, cfg: dict) -> tuple[str, list[list[str]]]:
                     f"{clip} là clip đo nhưng không có trong {_p(cfg, 'clips_csv').name} của cấu hình đang chạy "
                     "(vd đang mở giao diện luyện tập). Không đẩy clip đo từ cấu hình này."
                 )
-        title = f"{'Đẩy' if verb == 'push' else 'Kéo về'} {clip} {cond} {person}"
-        return title, [["cvat", verb, "--clip", clip, "--condition", cond, "--person", person]]
+        title = f"{'Đẩy' if verb == 'push' else 'Kéo về'} {clip} {cond}"
+        return title, [["cvat", verb, "--clip", clip, "--condition", cond]]
     raise _bad(f"Không có thao tác {a!r}.")
 
 
@@ -152,10 +147,7 @@ def _add_commands(req: AddClip, cid: str, path: Path) -> tuple[str, list[list[st
     cmds = [cmd]
     title = f"Thêm {cid}"
     if req.auto:
-        person = (req.person or "").strip()
-        if not PERSON_RE.match(person):
-            raise _bad("Chọn “Bạn là” ở góc trên: tên task CVAT cần người làm.")
-        cmds += [["track", cid], ["refine", cid], ["qc", cid], ["cvat", "push", "--clip", cid, "--condition", "nhap", "--person", person]]
+        cmds += [["track", cid], ["refine", cid], ["qc", cid], ["cvat", "push", "--clip", cid, "--condition", "nhap"]]
         title += " rồi đẩy lên CVAT"
     return title, cmds
 
@@ -285,10 +277,10 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
 
     @app.post("/api/timer/start")
     def timer_start(body: TimerStart):
-        st = _timer_call(timer.start, body.clip_id, body.nguoi, body.dieu_kien)
-        plan = {(r["clip_id"], r["dieu_kien"], r["nguoi"]) for r in overview(cfg)["plan"]}
-        if plan and (st["clip_id"], st["dieu_kien"], st["nguoi"]) not in plan:
-            st["warning"] = "Phiên này không có trong bảng phân công (clips/phan_cong.csv). Kiểm lại clip, người và điều kiện."
+        st = _timer_call(timer.start, body.clip_id, body.dieu_kien)
+        plan = {(r["clip_id"], r["dieu_kien"]) for r in overview(cfg)["plan"]}
+        if plan and (st["clip_id"], st["dieu_kien"]) not in plan:
+            st["warning"] = "Phiên này không có trong bảng phân công (clips/phan_cong.csv). Kiểm lại clip và điều kiện."
         return st
 
     @app.post("/api/timer/pause")
@@ -299,11 +291,11 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
     def timer_resume():
         return _timer_call(timer.resume)
 
-    def _start_sync(clip: str, cond: str, person: str) -> dict:
+    def _start_sync(clip: str, cond: str) -> dict:
         """Kéo bản mới nhất của một phiên về và chấm lại. Trả về việc đã chạy, hoặc lý do bỏ qua."""
-        if not any(t["clip_id"] == clip and t["condition"] == cond and t["person"] == person for t in list_tasks(cfg)):
-            return {"skipped": f"Chưa có task CVAT của {clip} {cond} {person} (chưa đẩy từ tool này)."}
-        title, cmds = _commands(RunRequest(action="sync", clip=clip, condition=cond, person=person), cfg)
+        if not any(t["clip_id"] == clip and t["condition"] == cond for t in list_tasks(cfg)):
+            return {"skipped": f"Chưa có task CVAT của {clip} {cond} (chưa đẩy từ tool này)."}
+        title, cmds = _commands(RunRequest(action="sync", clip=clip, condition=cond), cfg)
         try:
             return {"job": runner.start(title, cmds, clip).to_dict(tail=0)}
         except RuntimeError as exc:
@@ -313,7 +305,7 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
     def timer_stop(body: TimerStop):
         row = _timer_call(timer.stop, body.xong, body.ghi_chu)
         # Kết thúc phiên = thời điểm tự nhiên để kéo bản đã sửa về và chấm luôn.
-        return {**row, "sync": _start_sync(row["clip_id"], row["dieu_kien"], row["nguoi"])}
+        return {**row, "sync": _start_sync(row["clip_id"], row["dieu_kien"])}
 
     @app.post("/api/timer/cancel")
     def timer_cancel():
@@ -327,9 +319,10 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
         with timesheet.open(encoding="utf-8-sig", newline="") as fh:
             rows = [r for r in csv.DictReader(fh) if (r.get("clip_id") or "").strip()]
         sessions, problems = read_timesheet(timesheet)
-        minutes = {(s.clip_id, s.nguoi, s.dieu_kien): s.minutes for s in sessions}
+        minutes = {(s.clip_id, s.dieu_kien): s.minutes for s in sessions}
         for r in rows:
-            r["phut_lam"] = minutes.get((r["clip_id"].strip(), r["nguoi"].strip(), r["dieu_kien"].strip()))
+            r.pop("nguoi", None)  # file cũ
+            r["phut_lam"] = minutes.get((r["clip_id"].strip(), r["dieu_kien"].strip()))
         return {"rows": rows[::-1], "problems": problems}
 
     # ------------------------------------------------------------ kết quả, đồng bộ CVAT

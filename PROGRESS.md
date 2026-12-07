@@ -72,11 +72,11 @@ Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip,
 - [ ] **Gộp `w1-12-web-ui` vào `main` rồi gắn tag `v0.9-pilot`.**
 - [ ] **Kiểm tra round-trip CVAT trên ảnh BDD thật (`T01`):**
   ```bash
-  trackassist cvat roundtrip --clip T01 --person TV3
+  trackassist cvat roundtrip --clip T01
   ```
 - [ ] **Buổi hiệu chuẩn `C00` (`W1-11`):**
   - Xem `runs/T01/viz_gt.mp4` và `runs/T02/viz_gt.mp4` để chốt 2 mục trong [`guideline/ca_kho.md`](guideline/ca_kho.md) (`rider + xe hai bánh` là 2 track riêng; box khi `occluded` thu gọn theo phần thấy).
-  - Đẩy `C00` lên CVAT (`--condition hieu_chuan`) cho `TV1`, `TV2`, `TV3` gán thử (bấm giờ trên UI), kéo về so sánh và chốt [`guideline/GUIDELINE_TRACK.md`](guideline/GUIDELINE_TRACK.md) thành **v1**.
+  - Đẩy `C00` lên CVAT (`--condition hieu_chuan`, một task chung vì tool không còn tách theo người), cả nhóm gán thử (bấm giờ trên UI), kéo về so sánh và chốt [`guideline/GUIDELINE_TRACK.md`](guideline/GUIDELINE_TRACK.md) thành **v1**.
 - [x] **Chuẩn bị bản nháp cho tập đo `C01`–`C06`** (07/12):
   ```bash
   trackassist --config configs/final.yaml track C01 C02 C03 C04 C05 C06

@@ -3,7 +3,7 @@
 Dùng ``cvat-sdk`` cùng phiên bản với server (2.82 như các lab) thay cho gọi
 REST tay: SDK lo phần đăng nhập, upload và chờ request nền.
 
-Tên task: ``N1-02A_<clip>_<dieu_kien>_<nguoi>``, ví dụ ``N1-02A_C01_pilot_TV2``.
+Tên task: ``N1-02A_<clip>_<dieu_kien>``, ví dụ ``N1-02A_C01_pilot``.
 Đăng nhập lấy từ biến môi trường / file .env: CVAT_HOST, CVAT_USER, CVAT_PASSWORD.
 """
 
@@ -22,8 +22,8 @@ IMPORT_FORMAT = "CVAT 1.1"
 EXPORT_FORMAT = "CVAT for video 1.1"
 
 
-def task_name(clip_id: str, condition: str, person: str) -> str:
-    return f"N1-02A_{clip_id}_{condition}_{person}"
+def task_name(clip_id: str, condition: str) -> str:
+    return f"N1-02A_{clip_id}_{condition}"
 
 
 def _client(host: str | None = None):

@@ -15,7 +15,6 @@
     <button role="tab" id="tab-btn-timer" data-tab="timer" aria-controls="tab-timer">Bấm giờ<span id="tab-live" class="tab-live" hidden></span></button>
     <button role="tab" id="tab-btn-results" data-tab="results" aria-controls="tab-results">Kết quả<span id="tab-sync" class="tab-sync" hidden title="Số phiên có thay đổi mới trên CVAT chưa kéo về"></span></button>
   </nav>
-  <label class="who">Bạn là <select id="person"><option value="">chọn…</option></select></label>
 </header>
 <div class="env" id="env" aria-live="polite"></div>
 <div class="update-bar" id="update-bar" hidden role="status">Giao diện vừa được cập nhật. <button class="btn primary" id="update-reload">Tải lại trang</button> <span class="note">(đồng hồ bấm giờ không bị mất)</span></div>
@@ -71,7 +70,6 @@
       <p class="hint" id="res-hint">Đang đọc kết quả…</p>
       <div class="actions">
         <label class="field res-filter">Clip<select id="res-clip"><option value="">Tất cả</option></select></label>
-        <label class="auto sync-toggle"><input type="checkbox" id="res-mine"> Chỉ phiên của tôi</label>
         <label class="auto sync-toggle" title="Khi CVAT có bản lưu mới và job đã đứng yên 1 phút, tự kéo về và chấm lại. Không động tới phiên đang bấm giờ."><input type="checkbox" id="auto-sync"> Tự cập nhật từ CVAT</label>
         <button class="btn" id="res-check" title="Hỏi CVAT xem phiên nào vừa được lưu">Kiểm tra CVAT</button>
         <button class="btn" data-global="eval" title="trackassist eval">Chấm lại mọi export</button>
@@ -115,7 +113,7 @@
     <div id="ts-problems"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Clip</th><th>Người</th><th>Điều kiện</th><th>Bắt đầu</th><th>Kết thúc</th><th class="num">Nghỉ (phút)</th><th class="num">Làm (phút)</th><th>Xong</th><th>Ghi chú</th></tr></thead>
+        <thead><tr><th>Clip</th><th>Điều kiện</th><th>Bắt đầu</th><th>Kết thúc</th><th class="num">Nghỉ (phút)</th><th class="num">Làm (phút)</th><th>Xong</th><th>Ghi chú</th></tr></thead>
         <tbody id="ts-rows"></tbody>
       </table>
     </div>

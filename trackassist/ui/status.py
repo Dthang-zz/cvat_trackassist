@@ -117,12 +117,12 @@ def clip_status(cfg: dict, cid: str, meta: dict | None, plan: list[dict], export
         "source": source,
         "user": cid.startswith("U"),
         "cvat": [
-            {"name": k, "url": v.get("url"), "condition": v.get("condition"), "person": v.get("person")}
+            {"name": k, "url": v.get("url"), "condition": v.get("condition")}
             for k, v in sorted(tasks.items())
         ],
         "steps": steps,
         "files": [f for f in OPENABLE if (out / f).is_file()],
-        "plan": [{"dieu_kien": p["dieu_kien"], "nguoi": p["nguoi"]} for p in plan if p["clip_id"] == cid],
+        "plan": [{"dieu_kien": c} for c in dict.fromkeys(p["dieu_kien"] for p in plan if p["clip_id"] == cid)],
         "exports": [e for e in exports if e["clip_id"] == cid],
         "sessions": [s for s in sessions if s["clip_id"] == cid],
     }
@@ -149,21 +149,20 @@ def overview(cfg: dict) -> dict:
         for p in sorted(exp_dir.glob("*.zip")):
             m = EXPORT_NAME.match(p.stem)
             if m:
-                exports.append({"clip_id": m["clip"], "dieu_kien": m["cond"], "nguoi": m["person"], "file": p.name})
+                exports.append({"clip_id": m["clip"], "dieu_kien": m["cond"], "file": p.name})
 
     sessions, problems = [], []
     ts = _p(cfg, "timesheet")
     if ts.is_file():
         found, problems = read_timesheet(ts)
-        sessions = [{"clip_id": s.clip_id, "nguoi": s.nguoi, "dieu_kien": s.dieu_kien, "minutes": s.minutes, "xong": s.xong} for s in found]
+        sessions = [{"clip_id": s.clip_id, "dieu_kien": s.dieu_kien, "minutes": s.minutes, "xong": s.xong} for s in found]
 
     data_root = os.environ.get("DATA_ROOT") or ""
     labels = Path(data_root) / "labels" / "box_track_20" / cfg["data"]["split"] if data_root else None
-    people = sorted({p["nguoi"] for p in plan}) or ["TV1", "TV2", "TV3"]
     return {
         "clips": [clip_status(cfg, cid, meta.get(cid), plan, exports, sessions) for cid in ids],
-        "plan": plan,
-        "people": people,
+        # Bảng phân công = danh sách phiên (clip + điều kiện); cột người của file cũ bị bỏ qua.
+        "plan": [{"clip_id": k[0], "dieu_kien": k[1]} for k in dict.fromkeys((p["clip_id"], p["dieu_kien"]) for p in plan)],
         "conditions": sorted(CONDITIONS),
         "timesheet_problems": problems,
         "data_root": {"path": data_root, "ok": bool(labels and labels.is_dir())},

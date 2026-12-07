@@ -41,16 +41,16 @@ def load_sessions(sessions_csv: Path, timesheet_csv: Path | None) -> tuple[list[
     times = {}
     if timesheet_csv and Path(timesheet_csv).is_file():
         ts, problems = read_timesheet(timesheet_csv)
-        times = {(s.clip_id, s.nguoi, s.dieu_kien): s for s in ts}
+        times = {(s.clip_id, s.dieu_kien): s for s in ts}
     for r in rows:
-        s = times.get((r["clip_id"], r["nguoi"], r["dieu_kien"]))
+        s = times.get((r["clip_id"], r["dieu_kien"]))
         r["minutes"] = s.minutes if s else None
         r["xong"] = s.xong if s else None
         if s is None:
-            problems.append(f"{r['clip_id']} {r['nguoi']} {r['dieu_kien']}: chưa có dòng timesheet")
-    seen = {(r["clip_id"], r["nguoi"], r["dieu_kien"]) for r in rows}
-    for clip, person, cond in sorted(k for k in times if k not in seen):
-        problems.append(f"{clip} {person} {cond}: có dòng timesheet nhưng chưa có kết quả eval (thiếu export hoặc chưa chạy `trackassist eval`)")
+            problems.append(f"{r['clip_id']} {r['dieu_kien']}: chưa có dòng timesheet")
+    seen = {(r["clip_id"], r["dieu_kien"]) for r in rows}
+    for clip, cond in sorted(k for k in times if k not in seen):
+        problems.append(f"{clip} {cond}: có dòng timesheet nhưng chưa có kết quả eval (thiếu export hoặc chưa chạy `trackassist eval`)")
     return rows, problems
 
 
@@ -59,23 +59,23 @@ COND_ORDER = {"hieu_chuan": 0, "baseline": 1, "pilot": 2, "doi_chung": 3}
 
 def session_rows(rows: list[dict]) -> list[dict]:
     """Mọi phiên (kể cả phiên chưa có cặp), xếp theo điều kiện rồi clip."""
-    return sorted(rows, key=lambda r: (COND_ORDER.get(r["dieu_kien"], 9), r["clip_id"], r["nguoi"]))
+    return sorted(rows, key=lambda r: (COND_ORDER.get(r["dieu_kien"], 9), r["clip_id"]))
 
 
 def _session_lines(rows: list[dict]) -> list[str]:
-    head = "| Clip | Người | Điều kiện | Xong | " + " | ".join(label for _, label, _ in METRICS) + " |"
-    lines = [head, "|" + "---|" * (len(METRICS) + 4)]
+    head = "| Clip | Điều kiện | Xong | " + " | ".join(label for _, label, _ in METRICS) + " |"
+    lines = [head, "|" + "---|" * (len(METRICS) + 3)]
     for r in session_rows(rows):
         xong = {True: "có", False: "chưa"}.get(r.get("xong"), "—")
         cells = [_fmt(_f(r.get(k)), k) for k, _, _ in METRICS]
-        lines.append(f"| {r['clip_id']} | {r['nguoi']} | {r['dieu_kien']} | {xong} | " + " | ".join(cells) + " |")
+        lines.append(f"| {r['clip_id']} | {r['dieu_kien']} | {xong} | " + " | ".join(cells) + " |")
     for cond in sorted({r["dieu_kien"] for r in rows}, key=lambda c: COND_ORDER.get(c, 9)):
         group = [r for r in rows if r["dieu_kien"] == cond]
         cells = []
         for k, _, _ in METRICS:
             vals = [v for v in (_f(r.get(k)) for r in group) if v is not None]
             cells.append(_fmt(median(vals), k) if vals else "—")
-        lines.append(f"| **Trung vị {cond}** | n = {len(group)} | | | " + " | ".join(cells) + " |")
+        lines.append(f"| **Trung vị {cond}** | n = {len(group)} | | " + " | ".join(cells) + " |")
     return lines
 
 
@@ -88,7 +88,7 @@ def paired_table(rows: list[dict]) -> list[dict]:
         b, p = by[clip].get("baseline"), by[clip].get("pilot")
         if not (b and p):
             continue
-        row = {"clip_id": clip, "nguoi_baseline": b["nguoi"], "nguoi_pilot": p["nguoi"]}
+        row = {"clip_id": clip}
         for key, _, _ in METRICS:
             bv, pv = _f(b.get(key)), _f(p.get(key))
             row[f"{key}_baseline"] = bv
@@ -121,16 +121,13 @@ def summarize(pairs: list[dict], targets: dict) -> dict:
 
 
 def practice_effect(rows: list[dict]) -> list[dict]:
-    """Thời gian gán tay tuần 2 (baseline) vs phiên đối chứng tuần 3, theo người."""
-    out = []
-    people = sorted({r["nguoi"] for r in rows})
-    for person in people:
-        base = [_f(r["minutes"]) for r in rows if r["nguoi"] == person and r["dieu_kien"] == "baseline" and _f(r["minutes"])]
-        ctrl = [_f(r["minutes"]) for r in rows if r["nguoi"] == person and r["dieu_kien"] == "doi_chung" and _f(r["minutes"])]
-        if base and ctrl:
-            b, c = median(base), median(ctrl)
-            out.append({"nguoi": person, "baseline_tuan2": b, "doi_chung_tuan3": c, "pct": (c - b) / b})
-    return out
+    """Thời gian gán tay tuần 2 (baseline) vs phiên đối chứng tuần 3 (trung vị mọi phiên, không tách theo người)."""
+    base = [_f(r["minutes"]) for r in rows if r["dieu_kien"] == "baseline" and _f(r["minutes"])]
+    ctrl = [_f(r["minutes"]) for r in rows if r["dieu_kien"] == "doi_chung" and _f(r["minutes"])]
+    if not (base and ctrl):
+        return []
+    b, c = median(base), median(ctrl)
+    return [{"n_baseline": len(base), "n_doi_chung": len(ctrl), "baseline_tuan2": b, "doi_chung_tuan3": c, "pct": (c - b) / b}]
 
 
 def _fmt(v, key="", pct=False):
@@ -147,27 +144,27 @@ def to_markdown(pairs, summary, practice, problems, sessions=None) -> str:
     lines = ["# Kết quả baseline vs pilot", ""]
     lines.append(f"{len(pairs)} cặp clip. Mỗi ô: baseline → pilot (chênh lệch %). Dòng cuối là trung vị.")
     lines.append("")
-    head = "| Clip | Người (B/P) | " + " | ".join(label for _, label, _ in METRICS) + " |"
-    lines += [head, "|" + "---|" * (len(METRICS) + 2)]
+    head = "| Clip | " + " | ".join(label for _, label, _ in METRICS) + " |"
+    lines += [head, "|" + "---|" * (len(METRICS) + 1)]
     for r in pairs:
         cells = [
             f"{_fmt(r[f'{k}_baseline'], k)} → {_fmt(r[f'{k}_pilot'], k)} ({_fmt(r[f'{k}_pct'], pct=True)})" for k, _, _ in METRICS
         ]
-        lines.append(f"| {r['clip_id']} | {r['nguoi_baseline']}/{r['nguoi_pilot']} | " + " | ".join(cells) + " |")
+        lines.append(f"| {r['clip_id']} | " + " | ".join(cells) + " |")
     if pairs:
         cells = [
             f"{_fmt(summary[f'{k}_baseline'], k)} → {_fmt(summary[f'{k}_pilot'], k)} ({_fmt(summary[f'{k}_pct'], pct=True)})"
             for k, _, _ in METRICS
         ]
-        lines.append("| **Trung vị** | | " + " | ".join(cells) + " |")
+        lines.append("| **Trung vị** | " + " | ".join(cells) + " |")
     lines += ["", "## Đối chiếu mục tiêu", ""]
     for name, ok in summary.get("checks", []):
         lines.append(f"- {'Đạt' if ok else 'Chưa đạt'}: {name}")
     lines += ["", "## Hiệu ứng quen tay (gán tay tuần 2 vs đối chứng tuần 3)", ""]
     if practice:
-        lines += ["| Người | Tuần 2 (phút) | Tuần 3 (phút) | Thay đổi |", "|---|---|---|---|"]
+        lines += ["| Số phiên (tuần 2 / tuần 3) | Tuần 2 (phút) | Tuần 3 (phút) | Thay đổi |", "|---|---|---|---|"]
         for p in practice:
-            lines.append(f"| {p['nguoi']} | {p['baseline_tuan2']:.1f} | {p['doi_chung_tuan3']:.1f} | {p['pct']:+.0%} |")
+            lines.append(f"| {p['n_baseline']} / {p['n_doi_chung']} | {p['baseline_tuan2']:.1f} | {p['doi_chung_tuan3']:.1f} | {p['pct']:+.0%} |")
         med_pct = median(p["pct"] for p in practice)
         lines += ["", f"Trung vị thay đổi do quen tay: {med_pct:+.0%}. Phần giảm thời gian của pilot cần trừ đi mức này trước khi quy cho tool."]
     else:

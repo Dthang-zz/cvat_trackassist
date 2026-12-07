@@ -19,7 +19,6 @@ from typing import Callable
 from ..eval.timesheet import COLUMNS, CONDITIONS, MAX_MINUTES
 
 CLIP_RE = re.compile(r"^[A-Z]\d{2}$")
-PERSON_RE = re.compile(r"^[A-Za-z0-9]+$")
 FMT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -73,7 +72,6 @@ class SessionTimer:
         return {
             "active": True,
             "clip_id": st["clip_id"],
-            "nguoi": st["nguoi"],
             "dieu_kien": st["dieu_kien"],
             "bat_dau": st["bat_dau"],
             "paused": bool(st["pauses"]) and st["pauses"][-1][1] is None,
@@ -85,25 +83,23 @@ class SessionTimer:
 
     # ---------------------------------------------------------------- thao tác
 
-    def _existing_keys(self) -> set[tuple[str, str, str]]:
+    def _existing_keys(self) -> set[tuple[str, str]]:
         if not self.timesheet_path.is_file():
             return set()
         with self.timesheet_path.open(encoding="utf-8-sig", newline="") as fh:
-            return {(r["clip_id"].strip(), r["nguoi"].strip(), r["dieu_kien"].strip()) for r in csv.DictReader(fh)}
+            return {(r["clip_id"].strip(), r["dieu_kien"].strip()) for r in csv.DictReader(fh)}
 
-    def start(self, clip_id: str, nguoi: str, dieu_kien: str) -> dict:
-        clip_id, nguoi, dieu_kien = clip_id.strip(), nguoi.strip(), dieu_kien.strip()
+    def start(self, clip_id: str, dieu_kien: str) -> dict:
+        clip_id, dieu_kien = clip_id.strip(), dieu_kien.strip()
         if self._load() is not None:
             raise TimerError("Đang có một phiên bấm giờ. Kết thúc hoặc bỏ phiên đó trước.")
         if not CLIP_RE.match(clip_id):
             raise TimerError(f"Mã clip {clip_id!r} không hợp lệ (dạng C01, K02, T01).")
-        if not PERSON_RE.match(nguoi):
-            raise TimerError("Chọn người làm phiên (TV1–TV3).")
         if dieu_kien not in CONDITIONS:
             raise TimerError(f"Điều kiện phải là một trong {', '.join(sorted(CONDITIONS))}.")
-        if (clip_id, nguoi, dieu_kien) in self._existing_keys():
-            raise TimerError(f"Timesheet đã có phiên {clip_id} {dieu_kien} của {nguoi}. Sửa tay file nếu cần làm lại.")
-        self._save({"clip_id": clip_id, "nguoi": nguoi, "dieu_kien": dieu_kien, "bat_dau": self.now().strftime(FMT), "pauses": []})
+        if (clip_id, dieu_kien) in self._existing_keys():
+            raise TimerError(f"Timesheet đã có phiên {clip_id} {dieu_kien}. Sửa tay file nếu cần làm lại.")
+        self._save({"clip_id": clip_id, "dieu_kien": dieu_kien, "bat_dau": self.now().strftime(FMT), "pauses": []})
         return self.state()
 
     def pause(self) -> dict:
@@ -133,7 +129,6 @@ class SessionTimer:
         work, pause = self._seconds(st, now)
         row = {
             "clip_id": st["clip_id"],
-            "nguoi": st["nguoi"],
             "dieu_kien": st["dieu_kien"],
             "bat_dau": st["bat_dau"],
             "ket_thuc": now.strftime(FMT),
@@ -157,7 +152,15 @@ class SessionTimer:
             with path.open("a", encoding="utf-8", newline="") as fh:
                 fh.write("\n")
         with path.open("a", encoding="utf-8", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
+            # File cũ có thể còn cột "nguoi": ghi theo tiêu đề sẵn có của file, cột thiếu để trống.
+            fields = COLUMNS if new else _header(path)
+            w = csv.DictWriter(fh, fieldnames=fields, restval="", extrasaction="ignore", lineterminator="\n")
             if new:
                 w.writeheader()
             w.writerow(row)
+
+
+def _header(path: Path) -> list[str]:
+    with path.open(encoding="utf-8-sig", newline="") as fh:
+        head = next(csv.reader(fh), None)
+    return [h.strip() for h in head] if head else COLUMNS

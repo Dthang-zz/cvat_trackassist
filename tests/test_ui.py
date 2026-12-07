@@ -36,7 +36,7 @@ def _timer(tmp_path, clk):
 def test_timer_counts_work_minus_pauses_and_survives_restart(tmp_path):
     clk = FakeClock()
     t = _timer(tmp_path, clk)
-    t.start("C01", "TV1", "baseline")
+    t.start("C01", "baseline")
     clk.add(minutes=20)
     t.pause()
     clk.add(minutes=5)
@@ -51,15 +51,15 @@ def test_timer_counts_work_minus_pauses_and_survives_restart(tmp_path):
     assert row["phut_lam"] == 42.0 and not t2.state()["active"]
     sessions, problems = read_timesheet(tmp_path / "logs" / "timesheet.csv")
     assert problems == []
-    assert [(s.clip_id, s.nguoi, s.dieu_kien, s.minutes, s.xong) for s in sessions] == [("C01", "TV1", "baseline", 42.0, True)]
+    assert [(s.clip_id, s.dieu_kien, s.minutes, s.xong) for s in sessions] == [("C01", "baseline", 42.0, True)]
     with pytest.raises(TimerError, match="đã có phiên"):
-        t2.start("C01", "TV1", "baseline")
+        t2.start("C01", "baseline")
 
 
 def test_timer_stop_while_paused_and_unfinished_needs_note(tmp_path):
     clk = FakeClock()
     t = _timer(tmp_path, clk)
-    t.start("C05", "TV1", "baseline")
+    t.start("C05", "baseline")
     clk.add(minutes=60)
     t.pause()
     clk.add(minutes=3)
@@ -73,7 +73,7 @@ def test_timer_stop_while_paused_and_unfinished_needs_note(tmp_path):
 
 def test_timer_rejects_bad_input(tmp_path):
     t = _timer(tmp_path, FakeClock())
-    for args in (("C1", "TV1", "pilot"), ("C01", "", "pilot"), ("C01", "TV1", "sai")):
+    for args in (("C1", "pilot"), ("C01", "sai"), ("", "pilot")):
         with pytest.raises(TimerError):
             t.start(*args)
     with pytest.raises(TimerError):
@@ -95,7 +95,7 @@ def _cfg(tmp_path):
         "clip_id,video_id,frame_start,frame_end,n_tracks_gt,time_of_day,scene,ghi_chu\nC01,b1c66a42-6f7d68ca,0,49,12,day,city,\n",
         encoding="utf-8",
     )
-    (tmp_path / "phan_cong.csv").write_text("clip_id,dieu_kien,nguoi\nC01,baseline,TV1\nC01,pilot,TV2\n", encoding="utf-8")
+    (tmp_path / "phan_cong.csv").write_text("clip_id,dieu_kien\nC01,baseline\nC01,pilot\n", encoding="utf-8")
     out = tmp_path / "runs" / "C01"
     (out / "images").mkdir(parents=True)
     for f in range(3):
@@ -118,35 +118,37 @@ def test_overview_reports_step_states_and_plan(tmp_path):
     steps = client.get("/api/overview").json()["clips"][0]["steps"]
     assert steps[3]["state"] == "stale"  # QC mới hơn pre.json nhưng pre.json đã cũ
     assert c["steps"][0]["detail"] == "3 ảnh, 1 track GT"
-    assert c["plan"] == [{"dieu_kien": "baseline", "nguoi": "TV1"}, {"dieu_kien": "pilot", "nguoi": "TV2"}]
-    assert ov["people"] == ["TV1", "TV2"]
+    assert c["plan"] == [{"dieu_kien": "baseline"}, {"dieu_kien": "pilot"}]
+    assert ov["plan"] == [{"clip_id": "C01", "dieu_kien": "baseline"}, {"clip_id": "C01", "dieu_kien": "pilot"}]
+    assert "people" not in ov
 
 
 def test_run_commands_are_whitelisted(tmp_path):
     cfg = _cfg(tmp_path)
     title, cmds = _commands(RunRequest(action="rest", clip="C01"), cfg)
     assert cmds == [["refine", "C01"], ["qc", "C01"]]
-    assert _commands(RunRequest(action="cvat_push", clip="C01", condition="pilot", person="TV2"), cfg)[1] == [
-        ["cvat", "push", "--clip", "C01", "--condition", "pilot", "--person", "TV2"]
+    assert _commands(RunRequest(action="cvat_push", clip="C01", condition="pilot"), cfg)[1] == [
+        ["cvat", "push", "--clip", "C01", "--condition", "pilot"]
     ]
     client = TestClient(create_app(cfg))
-    for body in ({"action": "rm"}, {"action": "track", "clip": "C01;del"}, {"action": "cvat_push", "clip": "C01", "condition": "x", "person": "TV1"}):
+    for body in ({"action": "rm"}, {"action": "track", "clip": "C01;del"}, {"action": "cvat_push", "clip": "C01", "condition": "x"}):
         r = client.post("/api/run", json=body)
         assert r.status_code == 400, body
 
 
 def test_timer_api_and_plan_warning(tmp_path):
     client = TestClient(create_app(_cfg(tmp_path)))
-    r = client.post("/api/timer/start", json={"clip_id": "C01", "nguoi": "TV2", "dieu_kien": "baseline"})
-    assert r.status_code == 200 and "warning" in r.json()  # TV2 không gán tay C01
-    assert client.post("/api/timer/start", json={"clip_id": "C01", "nguoi": "TV1", "dieu_kien": "baseline"}).status_code == 400
+    r = client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "doi_chung"})
+    assert r.status_code == 200 and "warning" in r.json()  # C01 đối chứng không có trong phân công
+    assert client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "baseline"}).status_code == 400
     assert client.post("/api/timer/stop", json={"xong": False, "ghi_chu": ""}).status_code == 400
     assert client.post("/api/timer/cancel").json()["active"] is False
-    r = client.post("/api/timer/start", json={"clip_id": "C01", "nguoi": "TV1", "dieu_kien": "baseline"})
+    r = client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "baseline"})
     assert r.status_code == 200 and "warning" not in r.json()
     assert client.post("/api/timer/stop", json={"xong": True}).status_code == 200
     rows = client.get("/api/timesheet").json()["rows"]
-    assert [(x["clip_id"], x["nguoi"], x["dieu_kien"], x["xong"]) for x in rows] == [("C01", "TV1", "baseline", "1")]
+    assert [(x["clip_id"], x["dieu_kien"], x["xong"]) for x in rows] == [("C01", "baseline", "1")]
+    assert "nguoi" not in rows[0]
 
 
 def test_files_only_whitelisted(tmp_path):
@@ -184,14 +186,14 @@ def test_user_clip_status_and_cvat_links(tmp_path):
         (out / "images" / f"{f:06d}.jpg").write_bytes(b"x")
     (out / "source.json").write_text(json.dumps({"kind": "video", "name": "Ngã tư", "source": "a.mp4", "frames": 4}), encoding="utf-8")
     (out / "cvat_tasks.json").write_text(
-        json.dumps({"N1-02A_U01_nhap_TV1": {"url": "http://localhost:8080/tasks/7/jobs/9", "condition": "nhap", "person": "TV1"}}),
+        json.dumps({"N1-02A_U01_nhap": {"url": "http://localhost:8080/tasks/7/jobs/9", "condition": "nhap"}}),
         encoding="utf-8",
     )
     ov = TestClient(create_app(cfg)).get("/api/overview").json()
     u = next(c for c in ov["clips"] if c["clip_id"] == "U01")
     assert u["user"] is True and u["source"]["name"] == "Ngã tư"
     assert u["steps"][0] == {"key": "prepare", "label": "Chuẩn bị", "state": "done", "detail": "4 ảnh, chưa có GT"}
-    assert u["cvat"] == [{"name": "N1-02A_U01_nhap_TV1", "url": "http://localhost:8080/tasks/7/jobs/9", "condition": "nhap", "person": "TV1"}]
+    assert u["cvat"] == [{"name": "N1-02A_U01_nhap", "url": "http://localhost:8080/tasks/7/jobs/9", "condition": "nhap"}]
 
 
 def test_upload_saves_file_with_safe_name(tmp_path):
@@ -207,26 +209,26 @@ def test_upload_saves_file_with_safe_name(tmp_path):
 
 def test_add_commands_chain_import_tool_and_draft_push(tmp_path):
     path = tmp_path / "v.mp4"
-    title, cmds = _add_commands(AddClip(upload="v.mp4", name="  Ngã   tư ", duration=8, fps=5, person="TV1"), "U03", path)
+    title, cmds = _add_commands(AddClip(upload="v.mp4", name="  Ngã   tư ", duration=8, fps=5), "U03", path)
     assert cmds == [
         ["import", str(path), "--clip", "U03", "--start", "0", "--name", "Ngã tư", "--duration", "8", "--fps", "5"],
         ["track", "U03"],
         ["refine", "U03"],
         ["qc", "U03"],
-        ["cvat", "push", "--clip", "U03", "--condition", "nhap", "--person", "TV1"],
+        ["cvat", "push", "--clip", "U03", "--condition", "nhap"],
     ]
     assert "đẩy lên CVAT" in title
     assert _add_commands(AddClip(upload="v.mp4", auto=False), "U03", path)[1] == [["import", str(path), "--clip", "U03", "--start", "0"]]
-    for bad in (AddClip(upload="v.mp4", person=None), AddClip(upload="v.mp4", auto=False, duration=0), AddClip(upload="v.mp4", auto=False, fps=99)):
+    for bad in (AddClip(upload="v.mp4", auto=False, duration=0), AddClip(upload="v.mp4", auto=False, fps=99)):
         with pytest.raises(Exception, match="400|Bạn là|độ dài|fps"):
             _add_commands(bad, "U03", path)
 
 
 def test_draft_push_only_for_unmeasured_clips_and_delete_user_clip(tmp_path):
     cfg = _cfg(tmp_path)
-    assert _commands(RunRequest(action="cvat_push", clip="U01", condition="nhap", person="TV1"), cfg)[1][0][-3:] == ["nhap", "--person", "TV1"]
+    assert _commands(RunRequest(action="cvat_push", clip="U01", condition="nhap"), cfg)[1][0][-2:] == ["--condition", "nhap"]
     client = TestClient(create_app(cfg))
-    assert client.post("/api/run", json={"action": "cvat_push", "clip": "C01", "condition": "nhap", "person": "TV1"}).status_code == 400
+    assert client.post("/api/run", json={"action": "cvat_push", "clip": "C01", "condition": "nhap"}).status_code == 400
     (tmp_path / "runs" / "U01" / "images").mkdir(parents=True)
     assert client.delete("/api/clips/C01").status_code == 400
     assert client.delete("/api/clips/U01").status_code == 200

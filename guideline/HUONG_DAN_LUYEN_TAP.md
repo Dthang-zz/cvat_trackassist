@@ -21,7 +21,7 @@ Các file cấu hình luyện tập (đã có sẵn trong repo):
 |---|---|
 | [`configs/luyen_tap.yaml`](../configs/luyen_tap.yaml) | Tham số giống hệt `final.yaml`; đổi đường dẫn ra chỗ riêng |
 | [`clips/luyen_tap.csv`](../clips/luyen_tap.csv) | Danh sách clip luyện tập (chỉ `P01`) |
-| [`clips/phan_cong_luyen_tap.csv`](../clips/phan_cong_luyen_tap.csv) | Phiên luyện tập: `P01` baseline và pilot cho `TV1` (sửa tên người nếu cần) |
+| [`clips/phan_cong_luyen_tap.csv`](../clips/phan_cong_luyen_tap.csv) | Phiên luyện tập: `P01` baseline và `P01` pilot |
 
 Kết quả luyện tập nằm ở: `runs/P01/`, `exports_luyen_tap/`, `results/luyen_tap/`, `logs/timesheet_luyen_tap.csv`.
 
@@ -90,7 +90,7 @@ trackassist --config configs/luyen_tap.yaml viz P01 --stage pre    # → runs/P0
 trackassist --config configs/luyen_tap.yaml ui
 ```
 
-Trình duyệt mở <http://127.0.0.1:8765>. Ở góc trên, chọn **"Bạn là"** = `TV1` (hoặc người được phân công trong `clips/phan_cong_luyen_tap.csv`).
+Trình duyệt mở <http://127.0.0.1:8765>.
 
 > Mọi nút trên giao diện chạy đúng lệnh `trackassist` với cấu hình luyện tập, nên dùng giao diện hay gõ lệnh đều ra cùng file.
 
@@ -101,11 +101,11 @@ Trình duyệt mở <http://127.0.0.1:8765>. Ở góc trên, chọn **"Bạn là
 **4.1. Đẩy task trống lên CVAT**
 
 ```powershell
-trackassist --config configs/luyen_tap.yaml cvat push --clip P01 --condition baseline --person TV1
+trackassist --config configs/luyen_tap.yaml cvat push --clip P01 --condition baseline
 ```
-(hoặc trên giao diện: dòng `P01` → **CVAT** → *baseline*). Tạo task `N1-02A_P01_baseline_TV1`.
+(hoặc trên giao diện: dòng `P01` → **CVAT** → *baseline*). Tạo task `N1-02A_P01_baseline`.
 
-**4.2. Mở job trên CVAT** (Tasks → `N1-02A_P01_baseline_TV1` → Job #…), chờ ảnh tải xong.
+**4.2. Mở job trên CVAT** (Tasks → `N1-02A_P01_baseline` → Job #…), chờ ảnh tải xong.
 
 **4.3. Bấm giờ:** trên giao diện web chọn phiên `P01 · baseline`, tick 2 ô (*Job đã mở…*, *Chưa xem GT…*), bấm **Bắt đầu bấm giờ**.
 
@@ -124,22 +124,22 @@ trackassist --config configs/luyen_tap.yaml cvat push --clip P01 --condition bas
 **4.6. Kéo kết quả về**
 
 ```powershell
-trackassist --config configs/luyen_tap.yaml cvat pull --clip P01 --condition baseline --person TV1
+trackassist --config configs/luyen_tap.yaml cvat pull --clip P01 --condition baseline
 ```
-→ `exports_luyen_tap/P01_baseline_TV1.zip`
+→ `exports_luyen_tap/P01_baseline.zip`
 
 ---
 
 ## 5. Phiên 2: `pilot` (sửa bản nháp của máy)
 
-> Nếu có người thứ hai, để **người khác** làm phiên này (sửa `clips/phan_cong_luyen_tap.csv`, ví dụ `P01,pilot,TV2`). Nếu cùng một người thì phiên 2 sẽ nhanh hơn một phần vì đã quen clip; với luyện tập thì chấp nhận được, nhưng **đừng** dùng con số này để kết luận.
+> Nếu có người thứ hai, nên để **người khác** làm phiên này (tool không ghi ai làm phiên nào, nên cần tự thống nhất). Nếu cùng một người thì phiên 2 sẽ nhanh hơn một phần vì đã quen clip; với luyện tập thì chấp nhận được, nhưng **đừng** dùng con số này để kết luận.
 
 **5.1. Đẩy task có sẵn bản nháp**
 
 ```powershell
-trackassist --config configs/luyen_tap.yaml cvat push --clip P01 --condition pilot --person TV1
+trackassist --config configs/luyen_tap.yaml cvat push --clip P01 --condition pilot
 ```
-Task `N1-02A_P01_pilot_TV1` đã có 12 track, 75 keyframe từ `pre.xml`.
+Task `N1-02A_P01_pilot` đã có 12 track, 75 keyframe từ `pre.xml`.
 
 **5.2. Mở sẵn danh sách chỗ cần xem**: `runs/P01/timeline.html` (mở bằng trình duyệt) hoặc `runs/P01/review.csv`. Ví dụ:
 
@@ -162,9 +162,9 @@ Task `N1-02A_P01_pilot_TV1` đã có 12 track, 75 keyframe từ `pre.xml`.
 **5.5. Kéo kết quả về**
 
 ```powershell
-trackassist --config configs/luyen_tap.yaml cvat pull --clip P01 --condition pilot --person TV1
+trackassist --config configs/luyen_tap.yaml cvat pull --clip P01 --condition pilot
 ```
-→ `exports_luyen_tap/P01_pilot_TV1.zip`
+→ `exports_luyen_tap/P01_pilot.zip`
 
 ---
 
@@ -179,8 +179,8 @@ trackassist --config configs/luyen_tap.yaml report    # → results/luyen_tap/re
 
 `eval` in ra mỗi phiên một dòng, ví dụ:
 ```
-P01_baseline_TV1.zip: MOTA … · IDF1 … · IDSW … · thao tác …
-P01_pilot_TV1.zip:    MOTA … · IDF1 … · IDSW … · thao tác …
+P01_baseline.zip: MOTA … · IDF1 … · IDSW … · thao tác …
+P01_pilot.zip:    MOTA … · IDF1 … · IDSW … · thao tác …
 ```
 
 `report` in ra 5 kiểm tra đạt/chưa đạt và mở được `results/luyen_tap/report/results.html`.
@@ -226,7 +226,7 @@ Thời gian mỗi phiên lấy từ `logs/timesheet_luyen_tap.csv`.
 ### 7.4. Xem bằng mắt chỗ còn sai (sau khi đã xong cả 2 phiên)
 
 ```powershell
-trackassist --config configs/luyen_tap.yaml viz P01 --stage exports_luyen_tap/P01_pilot_TV1.zip   # nhãn của mình
+trackassist --config configs/luyen_tap.yaml viz P01 --stage exports_luyen_tap/P01_pilot.zip   # nhãn của mình
 trackassist --config configs/luyen_tap.yaml viz P01 --stage gt --allow-gt                          # đáp án
 ```
 Mở hai video `runs/P01/viz_*.mp4` cạnh nhau: màu theo ID, nét dày là keyframe. Vật có trong GT mà không có trong bản của mình = bị sót.
@@ -250,5 +250,5 @@ Mở hai video `runs/P01/viz_*.mp4` cạnh nhau: màu theo ID, nét dày là key
 | `DefaultCPUAllocator: not enough memory` khi `track` | Tắt CVAT/Docker và app nặng rồi chạy lại |
 | Track kéo dài tới hết clip dù vật đã đi khỏi | Chưa bật **Outside** ở frame vật biến mất |
 | Sửa thêm trên CVAT nhưng điểm không đổi | Chưa kéo bản mới về: bấm **Cập nhật** ở tab Kết quả (bản cũ được giữ ở `exports_luyen_tap/_history/`) |
-| `eval` báo tên file sai | Tên export phải là `P01_<baseline|pilot>_<người>.zip`; dùng `cvat pull` để tool tự đặt tên |
-| Giao diện không thấy phiên của mình | Chưa chọn "Bạn là", hoặc tên người không có trong `clips/phan_cong_luyen_tap.csv` |
+| `eval` báo tên file sai | Tên export phải là `P01_<baseline|pilot>.zip`; dùng `cvat pull` để tool tự đặt tên |
+| Màn Bấm giờ không có phiên cần làm | Phiên chưa có trong `clips/phan_cong_luyen_tap.csv` (mỗi dòng `clip_id,dieu_kien`) |

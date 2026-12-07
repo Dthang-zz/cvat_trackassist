@@ -75,7 +75,7 @@ def test_cvat_xml_writes_only_keyframes_and_roundtrips(tmp_path):
     assert [b.f for b in boxes] == [0, 4, 5]
     assert boxes[1].occluded and boxes[2].outside
     # đọc được cả ZIP như CVAT xuất
-    zp = tmp_path / "C01_pilot_TV2.zip"
+    zp = tmp_path / "C01_pilot.zip"
     with zipfile.ZipFile(zp, "w") as zf:
         zf.write(path, "annotations.xml")
     assert read_cvat_xml(zp).tracks[0].label == "car"
