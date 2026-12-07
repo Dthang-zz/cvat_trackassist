@@ -1,8 +1,18 @@
 # Tiến độ dự án `trackassist` (N1-02A)
 
-> **Cập nhật:** 05/12/2026
+> **Cập nhật:** 07/12/2026 *(lần trước: 05/12/2026)*
 
 Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip, kết quả thử nghiệm và các việc còn lại trước khi chạy thí nghiệm baseline/pilot (dự kiến từ 07/12).
+
+---
+
+## 0. Tóm tắt nhanh (07/12/2026)
+
+- **Không có tiến triển mới kể từ 05/12:** không có commit mới (HEAD vẫn `8470271` trên nhánh `w1-12-web-ui`, cây làm việc sạch); `results/`, `configs/`, `guideline/`, `exports/`, `logs/timesheet.csv` không đổi. Chỉ `runs/demo/` được sinh lại (05/12 22:19) do chạy test.
+- **Trong ngày 07/12 đã xong:** chạy đủ `sweep` 486 tổ hợp (gồm `tracker.*`) và chốt [`configs/final.yaml`](configs/final.yaml) theo luật `est_total` thấp nhất; chạy lại `T01`–`T02` và tạo bản nháp `pre.xml` cho `C01`–`C06` ([`report/W3-01_sweep_T01_T02.md`](report/W3-01_sweep_T01_T02.md)).
+- **Còn trễ lịch:** hôm nay (07/12) là ngày dự kiến bắt đầu `baseline`; còn chặn bởi (1) gắn tag `v0.9-pilot` (nên gộp nhánh vào `main` trước), (2) hiệu chuẩn `C00` và Guideline v1 (cần cả 3 người). Chưa phiên gán nào được bấm giờ.
+- **Nhánh chưa gộp:** `origin/main` mới đến `e96f5af`; 4 commit (`b2cd882` → `8470271`) chỉ nằm trên `w1-12-web-ui`. Chưa có tag nào.
+- **Lưu ý `C01`:** với `final.yaml` bản nháp chỉ còn 1/14 track (MOTA 0.29 → 0.12) vì track raw rất ngắn bị `min_len=8` lọc; không chỉnh cấu hình theo clip đo, chỉ ghi lại để giải thích khi phân tích.
 
 ---
 
@@ -18,8 +28,9 @@ Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip,
 | **W1-03 / W1-09** Thống kê BDD100K & chọn 12 clip | Xong | 200 video val ([`results/stats_val.csv`](results/stats_val.csv)), 1.037 cửa sổ ứng viên ([`results/candidate_windows.csv`](results/candidate_windows.csv)), 12 clip trong [`clips/clips.csv`](clips/clips.csv) |
 | **Chuẩn bị dữ liệu (`prepare`)** 12 clip BDD100K | Xong | `C00`, `T01–T02`, `C01–C06`, `K01–K03` đều đã có 50 ảnh, `gt.json`, `ignore.json`, `gt_source_ids.json` trong `runs/` |
 | **W1-07 / W1-10** Chạy thử trên `T01`, `T02` | Xong | Chạy hết `track → refine → qc → eval --machine → viz` với `default.yaml` ([`report/W1-07_bdd_T01_T02.md`](report/W1-07_bdd_T01_T02.md), [`results/machine.csv`](results/machine.csv)) |
-| **W3-01** Dò tham số (`sweep`) trên `T01`–`T02` | Xong phần `refine.*`, còn phần `tracker.*` | Đã chạy 81 tổ hợp `refine.*` trên `raw.json`; phần `tracker.*` bị nghẽn bộ nhớ cấp phát CPU khi chạy YOLO ở `imgsz=1280` (xem mục 3) |
-| **W3-02** Chốt [`configs/final.yaml`](configs/final.yaml) (`v0.9-pilot`) | Chưa xong | Chờ chạy đủ `sweep` (gồm `tracker.*`) rồi điền các khoá khác `default.yaml` |
+| **W3-01** Dò tham số (`sweep`) trên `T01`–`T02` | Xong (07/12) | Đủ 486 tổ hợp, chạy lại tracker 6 cấu hình/clip; tracker mặc định vẫn tốt nhất ([`report/W3-01_sweep_T01_T02.md`](report/W3-01_sweep_T01_T02.md)) |
+| **W3-02** Chốt [`configs/final.yaml`](configs/final.yaml) (`v0.9-pilot`) | Xong cấu hình, còn gắn tag | `refine.filter.min_len=8`, `min_score=0.15`, `stitch.max_center_dist=0.0`; TB `T01`–`T02`: est 108, IDSW 1.5, MOTA 0.361, IDF1 0.592. Chưa gắn tag `v0.9-pilot` |
+| **Bản nháp tập đo `C01`–`C06`** | Xong (07/12) | `track → refine → qc → eval --machine` với `final.yaml`; `pre.xml`, `review.csv`, `timeline.html` trong `runs/C0x/`, số đo máy trong [`results/machine.csv`](results/machine.csv) |
 | **W1-11** Hiệu chuẩn `C00` & chốt Guideline v1 | Chưa xong | `C00` mới xong `prepare`; [`guideline/GUIDELINE_TRACK.md`](guideline/GUIDELINE_TRACK.md) vẫn là `v0`; [`guideline/ca_kho.md`](guideline/ca_kho.md) còn 2 câu chưa chốt Quyết định |
 | **Thí nghiệm đo** (`baseline`, `pilot`, `doi_chung`) | Chưa bắt đầu | `exports/` trống; [`logs/timesheet.csv`](logs/timesheet.csv) mới có dòng tiêu đề; [`report/results.md`](report/results.md) đang ở `0 cặp clip` |
 
@@ -30,17 +41,19 @@ Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip,
 | Nhóm | Clip | `prepare` | `track` | `refine` | `qc` | `viz` | CVAT / Export |
 |---|---|---|---|---|---|---|---|
 | Hiệu chuẩn | `C00` | Đã chạy (50 ảnh, GT) | — | — | — | — | Chưa gán |
-| Tune | `T01`, `T02` | Đã chạy (50 ảnh, GT) | Đã chạy | Đã chạy | Đã chạy | Đã chạy | Chưa thử round-trip trên `T01` |
-| Đo chính | `C01`–`C06` | Đã chạy (50 ảnh, GT) | Chờ `final.yaml` | Chờ `final.yaml` | Chờ `final.yaml` | — | Chưa có phiên |
+| Tune | `T01`, `T02` | Đã chạy (50 ảnh, GT) | Đã chạy (`final.yaml`) | Đã chạy (`final.yaml`) | Đã chạy (10 / 26 chỗ) | Đã chạy *(bản `default.yaml`)* | Chưa thử round-trip trên `T01` |
+| Đo chính | `C01`–`C06` | Đã chạy (50 ảnh, GT) | Đã chạy (`final.yaml`) | Đã chạy (`final.yaml`) | Đã chạy (1 / 9 / 5 / 33 / 6 / 16 chỗ) | — | Chưa có phiên |
 | Đối chứng | `K01`–`K03` | Đã chạy (50 ảnh, GT) | — *(chỉ gán tay)* | — | — | — | Chưa có phiên |
 | Kiểm khói | `S01` (MOT17-09) | Đã tạo (25 ảnh, GT) | Đã chạy | Đã chạy | Đã chạy | Đã chạy | — |
 | Tổng hợp / test | `demo`, `RT00` | `demo` tổng hợp / `RT00` 50 ảnh trống | — | `demo` | `demo` | — | `RT00` đã round-trip xong |
 
 ---
 
-## 3. Ghi nhận kiểm thử & dò tham số (05/12/2026)
+## 3. Ghi nhận kiểm thử & dò tham số (05/12/2026, kiểm lại 07/12/2026)
 
-- **Kiểm thử (`pytest -q`):** `52 passed` (chạy trên Python 3.14.7). Lưu ý kỹ thuật: các test trong [`tests/test_ui.py`](tests/test_ui.py) dùng `TestClient` tạo local socketpair nên cần chạy ngoài sandbox hạn chế mạng; 44 test không dùng `TestClient` chạy ổn trong sandbox.
+> **07/12:** `sweep` đầy đủ chạy thành công (máy còn ~9,7 GB commit trống, Docker tắt). Kết quả và quyết định chốt `final.yaml` xem [`report/W3-01_sweep_T01_T02.md`](report/W3-01_sweep_T01_T02.md). Kết quả `refine.*` cũ của 05/12 được lưu ở `results/sweep_refine_only_0512.csv`. Phần dưới đây là ghi nhận ngày 05/12.
+
+- **Kiểm thử (`pytest -q`):** `52 passed` (chạy trên Python 3.14.7). Chạy lại 07/12: vẫn `52 passed` (19 s), chỉ còn cảnh báo `StarletteDeprecationWarning` về `httpx` trong `TestClient`. Lưu ý kỹ thuật: các test trong [`tests/test_ui.py`](tests/test_ui.py) dùng `TestClient` tạo local socketpair nên cần chạy ngoài sandbox hạn chế mạng; 44 test không dùng `TestClient` chạy ổn trong sandbox.
 - **Dò tham số `refine.*` trên `T01`–`T02` (81 tổ hợp từ `raw.json` hiện có, `track_buffer=10`, `match_thresh=0.8`):**
   - Chạy đầy đủ [`configs/sweep.yaml`](configs/sweep.yaml) (có `tracker.*`) gặp lỗi `DefaultCPUAllocator: not enough memory: you tried to allocate 565248000 bytes` khi máy chỉ còn ~`1,86 GB` RAM vật lý / `2,17 GB` commit trống (ví dụ khi mở nhiều app hoặc Docker CVAT chạy song song).
   - Kết quả phần `refine.*` (`results/sweep.csv`, `results/sweep_best.yaml`):
@@ -52,11 +65,11 @@ Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip,
 
 ## 4. Checklist việc tiếp theo
 
-- [ ] **Chạy full `W3-01` khi máy trống bộ nhớ (đóng Docker/app nặng để còn ≥ 3–4 GB commit trống):**
-  ```bash
-  trackassist sweep --clip T01 T02
-  ```
-- [ ] **Chốt [`configs/final.yaml`](configs/final.yaml) (`W3-02`):** duyệt `results/sweep_best.yaml` và top dòng trong `results/sweep.csv`, ghi cấu hình đã chọn vào `configs/final.yaml`, chạy lại `track → refine → qc → eval --machine` trên `T01`, `T02` với `--config configs/final.yaml`, rồi gắn tag `v0.9-pilot`.
+> Thứ tự ưu tiên còn lại: gộp nhánh + tag `v0.9-pilot` → hiệu chuẩn `C00` & Guideline v1 → `baseline`. Nên gộp `w1-12-web-ui` vào `main` trước khi gắn tag `v0.9-pilot`.
+
+- [x] **Chạy full `W3-01`** (07/12, 486 tổ hợp).
+- [x] **Chốt [`configs/final.yaml`](configs/final.yaml) (`W3-02`)** và chạy lại `T01`, `T02` với `--config configs/final.yaml` (07/12).
+- [ ] **Gộp `w1-12-web-ui` vào `main` rồi gắn tag `v0.9-pilot`.**
 - [ ] **Kiểm tra round-trip CVAT trên ảnh BDD thật (`T01`):**
   ```bash
   trackassist cvat roundtrip --clip T01 --person TV3
@@ -64,7 +77,7 @@ Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip,
 - [ ] **Buổi hiệu chuẩn `C00` (`W1-11`):**
   - Xem `runs/T01/viz_gt.mp4` và `runs/T02/viz_gt.mp4` để chốt 2 mục trong [`guideline/ca_kho.md`](guideline/ca_kho.md) (`rider + xe hai bánh` là 2 track riêng; box khi `occluded` thu gọn theo phần thấy).
   - Đẩy `C00` lên CVAT (`--condition hieu_chuan`) cho `TV1`, `TV2`, `TV3` gán thử (bấm giờ trên UI), kéo về so sánh và chốt [`guideline/GUIDELINE_TRACK.md`](guideline/GUIDELINE_TRACK.md) thành **v1**.
-- [ ] **Chuẩn bị bản nháp cho tập đo `C01`–`C06`:**
+- [x] **Chuẩn bị bản nháp cho tập đo `C01`–`C06`** (07/12):
   ```bash
   trackassist --config configs/final.yaml track C01 C02 C03 C04 C05 C06
   trackassist --config configs/final.yaml refine C01 C02 C03 C04 C05 C06

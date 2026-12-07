@@ -1,2 +1,11 @@
-# Điền sau W3-01 (dò tham số trên T01–T02), rồi đóng băng ở tag v0.9-pilot (W3-02).
+# Chốt sau W3-01 (dò tham số trên T01–T02, 07/12/2026), đóng băng ở tag v0.9-pilot (W3-02).
 # Chỉ ghi những khoá khác default.yaml.
+# Luật chọn: est_total thấp nhất, hoà thì IDF1 cao hơn (results/sweep.csv, 486 tổ hợp).
+# tracker.track_buffer=10, tracker.match_thresh=0.8, refine.sparsify.iou_thr=0.7 trùng default nên không ghi.
+# TB T01–T02: est_total 108, IDSW 1.5, MOTA 0.3614, IDF1 0.5915.
+refine:
+  filter:
+    min_len: 8
+    min_score: 0.15
+  stitch:
+    max_center_dist: 0.0   # chỉ nối khi box dự đoán chồng box đầu mảnh sau (xem report/W2_smoke_S01.md)
