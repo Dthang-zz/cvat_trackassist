@@ -9,7 +9,8 @@ const ROUTES = [
   ["GET", /^\/api\/timer$/],
   ["POST", /^\/api\/timer\/(start|pause|resume|stop|cancel)$/],
   ["GET", /^\/api\/cvat$/],
-  ["GET", /^\/api\/cvat\/job\/\d+$/],
+  ["GET", /^\/api\/cvat\/job\/\d+(\/result)?$/],
+  ["POST", /^\/api\/cvat\/job\/\d+\/sync$/],
   ["GET", /^\/api\/jobs\/\d+$/],
 ];
 

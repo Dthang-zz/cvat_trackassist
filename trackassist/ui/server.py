@@ -339,40 +339,76 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
 
     # ------------------------------------------------------------ extension trình duyệt
 
+    def _job_task(job_id: int) -> dict:
+        """Task do tool đẩy có job này, kèm ``allowed`` (extension được làm việc trên phiên này không)."""
+        for t in list_tasks(cfg):
+            if (t.get("job_id") or _job_from_url(t.get("url"))) == job_id:
+                measured = t["clip_id"][:1] in MEASURED_PREFIX
+                allowed = not (measured and cfg.get("ui", {}).get("extension_thu", True))
+                return {**t, "measured": measured, "allowed": allowed}
+        raise HTTPException(
+            status_code=404,
+            detail=f"Job {job_id} không do tool này đẩy lên (không có trong cvat_tasks.json của cấu hình đang chạy).",
+        )
+
+    def _allowed_task(job_id: int) -> dict:
+        t = _job_task(job_id)
+        if not t["allowed"]:
+            raise HTTPException(status_code=403, detail=f"{t['clip_id']} là clip đo: extension tạm tắt (ui.extension_thu).")
+        return t
+
     @app.get("/api/cvat/job/{job_id}")
     def cvat_job(job_id: int):
         """Job CVAT đang mở là phiên nào, kèm chỗ QC nếu là bản nháp. Extension hỏi khi mở trang job.
 
         Chỉ đọc ``runs/*/cvat_tasks.json`` do tool ghi khi đẩy task, không gọi CVAT.
         """
-        for t in list_tasks(cfg):
-            jid = t.get("job_id") or _job_from_url(t.get("url"))
-            if jid != job_id:
-                continue
-            clip, cond = t["clip_id"], t["condition"]
-            measured = clip[:1] in MEASURED_PREFIX
-            allowed = not (measured and cfg.get("ui", {}).get("extension_thu", True))
-            out = {
-                "clip_id": clip,
-                "condition": cond,
-                "task_name": t["name"],
-                "task_id": t.get("task_id"),
-                "job_id": job_id,
-                "measured": measured,
-                "extension_allowed": allowed,
-                # Bản nháp tự do (nhap) của clip tự thêm không phải phiên đo: không bấm giờ.
-                "can_time": allowed and cond in CONDITIONS and cond in allowed_conditions(clip),
-                "review": None,
-            }
-            # Chỗ QC chỉ dành cho người sửa bản nháp; phiên gán tay không có bản nháp để soát.
-            review = clip_dir(cfg, clip) / "review.csv"
-            if allowed and cond in DRAFT_CONDITIONS and review.is_file():
-                out["review"] = _read_csv(review)
-            return out
-        raise HTTPException(
-            status_code=404,
-            detail=f"Job {job_id} không do tool này đẩy lên (không có trong cvat_tasks.json của cấu hình đang chạy).",
-        )
+        t = _job_task(job_id)
+        clip, cond, allowed = t["clip_id"], t["condition"], t["allowed"]
+        out = {
+            "clip_id": clip,
+            "condition": cond,
+            "task_name": t["name"],
+            "task_id": t.get("task_id"),
+            "job_id": job_id,
+            "measured": t["measured"],
+            "extension_allowed": allowed,
+            # Bản nháp tự do (nhap) của clip tự thêm không phải phiên đo: không bấm giờ.
+            "can_time": allowed and cond in CONDITIONS and cond in allowed_conditions(clip),
+            "review": None,
+        }
+        # Chỗ QC chỉ dành cho người sửa bản nháp; phiên gán tay không có bản nháp để soát.
+        review = clip_dir(cfg, clip) / "review.csv"
+        if allowed and cond in DRAFT_CONDITIONS and review.is_file():
+            out["review"] = _read_csv(review)
+        return out
+
+    @app.get("/api/cvat/job/{job_id}/result")
+    def cvat_job_result(job_id: int):
+        """Dòng kết quả của đúng phiên này, như một dòng của tab Kết quả (cùng luật ẩn điểm)."""
+        t = _allowed_task(job_id)
+        clip, key = t["clip_id"], f"{t['clip_id']}|{t['condition']}"
+        data = results(cfg, cfg["targets"], timer.state())
+        row = next((r for r in data["rows"] + data["nhap"] if r["key"] == key), None)
+        if row is not None and clip[:1] in MEASURED_PREFIX:
+            # Như tab Kết quả: clip đo chưa xong mọi phiên thì chưa so các phiên với nhau.
+            if any(x["clip_id"] == clip and x["key"] != key and not x["xong"] for x in data["rows"]):
+                row["vs_baseline"] = None
+                if row["co_gt"]:
+                    row.update(quality=None, draft=None, an_chat_luong=True, an_ly_do="cho_phien_khac")
+        return {"row": row, "targets": data["targets"]}
+
+    @app.post("/api/cvat/job/{job_id}/sync")
+    def cvat_job_sync(job_id: int):
+        """Kéo bản mới nhất của phiên này về và chấm (nút Kéo về và chấm của extension)."""
+        t = _allowed_task(job_id)
+        st = timer.state()
+        if st.get("active") and (st["clip_id"], st["dieu_kien"]) == (t["clip_id"], t["condition"]):
+            raise _bad("Phiên này đang bấm giờ: bấm Kết thúc, tool sẽ tự kéo về và chấm.")
+        res = _start_sync(t["clip_id"], t["condition"])
+        if "skipped" in res:
+            raise HTTPException(status_code=409, detail=res["skipped"])
+        return res["job"]
 
     # ------------------------------------------------------------ bấm giờ
 

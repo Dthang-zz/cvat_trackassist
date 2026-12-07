@@ -150,6 +150,55 @@ def test_cvat_job_maps_job_to_session_and_guards_measured_clips(tmp_path):
     assert c01["extension_allowed"] and c01["can_time"] and c01["review"][0]["message"] == "lệch, đổi ID"
 
 
+def test_cvat_job_result_and_sync_follow_result_tab_rules(tmp_path):
+    cfg = _cfg(tmp_path)
+    _tasks(tmp_path / "runs" / "P01", {
+        "N1-02A_P01_pilot": {"task_id": 7, "job_id": 8, "condition": "pilot"},
+        "N1-02A_P01_baseline": {"task_id": 9, "job_id": 9, "condition": "baseline"},
+    })
+    _tasks(tmp_path / "runs" / "C01", {"N1-02A_C01_pilot": {"task_id": 5, "job_id": 6, "condition": "pilot"}})
+    res = tmp_path / "results"
+    res.mkdir()
+    head = "clip_id,dieu_kien,mota,idf1,num_switches,num_false_positives,num_misses,motp,edits_kf_added,edits_total,kf_kept_ratio,co_gt,danh_gia_luc\n"
+    (res / "sessions.csv").write_text(
+        head
+        + "P01,pilot,0.7,0.6,1,3,4,0.2,5,12,0.8,1,2026-12-08T10:00:00\n"
+        + "C01,pilot,0.5,0.5,2,1,1,0.3,2,9,0.7,1,2026-12-08T10:00:00\n",
+        encoding="utf-8",
+    )
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "timesheet.csv").write_text(
+        "clip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
+        "P01,pilot,2026-12-08 09:00:00,2026-12-08 09:20:00,0,1,\n"
+        "C01,pilot,2026-12-08 09:00:00,2026-12-08 09:30:00,0,1,\n",
+        encoding="utf-8",
+    )
+    runner = _NoRun()
+    client = TestClient(create_app(cfg, runner=runner))
+
+    r = client.get("/api/cvat/job/8/result").json()["row"]
+    assert (r["minutes"], r["edits_total"], r["kf_kept_ratio"], r["xong"]) == (20.0, 12.0, 0.8, True)
+    assert r["quality"]["mota"] == 0.7 and r["quality"]["iou_mean"] == 0.8 and r["edits"]["kf_added"] == 5.0
+    b = client.get("/api/cvat/job/9/result").json()["row"]
+    assert b["co_danh_gia"] is False and b["quality"] is None
+
+    assert client.post("/api/cvat/job/8/sync").status_code == 200
+    assert runner.started[-1][0][:2] == ["cvat", "pull"]
+    client.post("/api/timer/start", json={"clip_id": "P01", "dieu_kien": "baseline"})
+    r = client.post("/api/cvat/job/9/sync")
+    assert r.status_code == 400 and "đang bấm giờ" in r.json()["detail"]
+    hidden = client.get("/api/cvat/job/9/result").json()["row"]
+    assert hidden["dang_bam_gio"] is True
+
+    assert client.get("/api/cvat/job/6/result").status_code == 403  # clip đo, extension_thu bật
+    assert client.post("/api/cvat/job/6/sync").status_code == 403
+    cfg["ui"] = {"extension_thu": False}
+    c = TestClient(create_app(cfg, runner=runner)).get("/api/cvat/job/6/result").json()["row"]
+    # C01 baseline (trong phân công) chưa làm: chưa được thấy điểm của phiên sửa nháp
+    assert c["quality"] is None and c["an_chat_luong"] and c["an_ly_do"] == "cho_phien_khac" and c["edits_total"] == 9.0
+
+
 def test_overview_reports_step_states_and_plan(tmp_path):
     client = TestClient(create_app(_cfg(tmp_path)))
     ov = client.get("/api/overview").json()

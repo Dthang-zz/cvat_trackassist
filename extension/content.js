@@ -35,8 +35,11 @@
     stopForm: false,
     stopDone: true,
     stopNote: "",
-    lastStop: null, // dòng timesheet vừa ghi + việc đồng bộ
-    syncJob: null,
+    lastStop: null, // dòng timesheet vừa ghi
+    syncJob: null, // việc kéo về + chấm đang theo dõi
+    result: null, // dòng kết quả của phiên (/api/cvat/job/{id}/result)
+    targets: null,
+    resultError: "",
     jumpFail: null, // frame không nhảy được bằng ô frame
     seen: new Set(),
     hideSeen: false,
@@ -147,6 +150,7 @@
     const t = S.timer;
     return JSON.stringify([
       S.jobId, S.info, S.infoError, S.busy, S.error, S.stopForm, S.lastStop, S.syncJob?.status, S.jumpFail,
+      S.result, S.resultError,
       [...S.seen], S.hideSeen, S.collapsed,
       t ? [t.active, t.clip_id, t.dieu_kien, t.paused] : null,
     ]);
@@ -218,7 +222,7 @@
         h("div", { class: "row" }, button("Mở trackassist ui", () => openUi("timer"))),
       ];
     }
-    return [timerBlock(), S.error ? note(S.error, "err") : null, reviewBlock()].filter(Boolean);
+    return [timerBlock(), S.error ? note(S.error, "err") : null, resultBlock(), reviewBlock()].filter(Boolean);
   }
 
   function note(text, kind) {
@@ -310,26 +314,151 @@
 
   function stopResult() {
     const r = S.lastStop;
-    const out = [note(`Đã ghi ${r.phut_lam} phút làm của ${r.clip_id} · ${COND[r.dieu_kien] || r.dieu_kien} vào timesheet.`, "ok")];
+    const out = [note(`Đã ghi ${r.phut_lam} phút làm của ${r.clip_id} · ${COND[r.dieu_kien] || r.dieu_kien} vào timesheet. Kết quả ở mục bên dưới.`, "ok")];
     if (r.sync?.skipped) out.push(h("p", { class: "hint", text: r.sync.skipped }));
+    out.push(h("div", { class: "row" }, button("Ẩn", () => {
+      S.lastStop = null;
+      render();
+    }, "ghost")));
+    return out;
+  }
+
+  // ------------------------------------------------------------------ kết quả phiên
+
+  const num = (v, d = 3) => (v == null ? "—" : Number(v).toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const pct = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+  const signed = (v, d = 3) => (v == null ? "—" : `${v > 0 ? "+" : ""}${num(v, d)}`);
+  const EDIT = { kf_added: "thêm keyframe", kf_changed: "sửa keyframe", kf_removed: "bỏ keyframe", tracks_added: "thêm track", tracks_deleted: "xoá track", id_merges: "nối ID", id_splits: "tách ID", label_changes: "đổi nhãn", tracks_created: "track", keyframes: "keyframe" };
+  // Chỉ số chất lượng: [khoá, tên, số lẻ, cao hơn là tốt?]
+  const QUAL = [["mota", "MOTA", 3, true], ["idf1", "IDF1", 3, true], ["iou_mean", "IoU TB", 3, true], ["num_switches", "IDSW", 0, false], ["num_false_positives", "Thừa", 0, false], ["num_misses", "Sót", 0, false], ["label_acc", "Đúng nhãn", 3, true]];
+
+  function tile(value, label, sub) {
+    return h("div", { class: "tile" }, h("b", { text: value }), h("span", { text: label }), sub ? h("small", { text: sub }) : null);
+  }
+
+  function good(delta, higher) {
+    if (delta == null || delta === 0) return "";
+    return (delta > 0) === higher ? "up" : "down";
+  }
+
+  function syncNote() {
     const j = S.syncJob;
-    if (j) {
-      const text = { running: "Đang kéo bản đã sửa về và chấm…", ok: "Đã kéo bản đã sửa về và chấm xong.", error: "Kéo về hoặc chấm bị lỗi: xem nhật ký ở trackassist ui." }[j.status];
-      out.push(note(text || j.status, j.status === "error" ? "err" : j.status === "ok" ? "ok" : "muted"));
+    const text = { running: "Đang kéo bản đã sửa về và chấm…", ok: "Đã kéo về và chấm xong.", error: "Kéo về hoặc chấm bị lỗi: xem nhật ký ở trackassist ui (CVAT có đang chạy không?)." }[j.status];
+    return note(text || j.status, j.status === "error" ? "err" : j.status === "ok" ? "ok" : "muted");
+  }
+
+  function resultBlock() {
+    const i = S.info, r = S.result;
+    const when = r?.danh_gia_luc ? `chấm lúc ${r.danh_gia_luc.slice(11, 16)} ${r.danh_gia_luc.slice(8, 10)}/${r.danh_gia_luc.slice(5, 7)}` : "";
+    const box = h("div", { class: "block result" }, h("h3", {}, "Kết quả phiên ", when ? h("span", { class: "count", text: when }) : null));
+    if (S.syncJob) box.append(syncNote());
+    if (S.resultError) box.append(note(S.resultError, "err"));
+    if (!r || !r.co_danh_gia) {
+      const why = mine()
+        ? "Đang bấm giờ. Bấm Kết thúc: tool tự kéo bản đã sửa về và chấm."
+        : i.can_time
+          ? "Chưa chấm. Kết thúc phiên bấm giờ để tool tự kéo về và chấm, hoặc Save trên CVAT rồi bấm Kéo về và chấm."
+          : "Chưa chấm. Save trên CVAT (Ctrl+S) rồi bấm Kéo về và chấm.";
+      if (S.syncJob?.status !== "running") box.append(h("p", { class: "hint", text: why }));
+    } else {
+      box.append(resultBody(r));
     }
-    out.push(
+    const syncing = S.syncJob?.status === "running";
+    box.append(
       h(
         "div",
         { class: "row" },
-        button("Xem tab Kết quả", () => openUi("results")),
-        button("Ẩn", () => {
-          S.lastStop = null;
-          S.syncJob = null;
-          render();
-        }, "ghost"),
+        button(syncing ? "Đang chấm…" : r?.co_danh_gia ? "Kéo về và chấm lại" : "Kéo về và chấm", syncNow, r?.co_danh_gia ? "" : "primary", {
+          disabled: S.busy || syncing || mine(),
+          title: mine() ? "Phiên đang bấm giờ: bấm Kết thúc để kéo về và chấm" : "Kéo bản đã Save mới nhất từ CVAT về rồi chấm lại",
+        }),
+        button("Tab Kết quả", () => openUi("results"), "ghost"),
       ),
     );
-    return out;
+    return box;
+  }
+
+  function resultBody(r) {
+    const wrap = h("div");
+    const tiles = h("div", { class: "tiles" });
+    if (r.minutes != null) tiles.append(tile(num(r.minutes, 1), "phút làm", r.xong === false ? "chưa xong" : r.xong ? "đã xong" : ""));
+    tiles.append(tile(r.edits_total == null ? "—" : num(r.edits_total, 0), "thao tác"));
+    if (r.kf_kept_ratio != null && r.dieu_kien !== "baseline") tiles.append(tile(pct(r.kf_kept_ratio), "keyframe nháp giữ nguyên"));
+    wrap.append(tiles);
+    const parts = Object.entries(r.edits || {}).filter(([k, v]) => v && EDIT[k] && k !== "tracks_created" && k !== "keyframes");
+    if (parts.length) wrap.append(h("p", { class: "hint", text: parts.map(([k, v]) => `${num(v, 0)} ${EDIT[k]}`).join(" · ") }));
+
+    if (r.an_chat_luong) {
+      const why = r.an_ly_do === "cho_phien_khac" ? `Điểm so với GT ẩn tới khi mọi phiên trên ${r.clip_id} đã xong.` : r.dang_bam_gio ? "Điểm so với GT ẩn khi đang bấm giờ." : "Điểm so với GT ẩn tới khi kết thúc phiên bấm giờ.";
+      wrap.append(note(why, "muted"));
+    } else if (!r.co_gt || !r.quality) {
+      wrap.append(h("p", { class: "hint", text: "Không có GT: chỉ đo công sửa." }));
+    } else {
+      const q = r.quality, d = r.draft;
+      const table = h("table", { class: "qual" });
+      table.append(h("tr", {}, h("th", { text: "So với GT" }), h("th", { text: "Phiên" }), d ? h("th", { text: "Nháp" }) : null, d ? h("th", { text: "Đổi" }) : null));
+      for (const [k, name, dec, higher] of QUAL) {
+        if (q[k] == null) continue;
+        const delta = d && d[k] != null ? q[k] - d[k] : null;
+        table.append(
+          h(
+            "tr",
+            {},
+            h("td", { text: name }),
+            h("td", { class: "n", text: num(q[k], dec) }),
+            d ? h("td", { class: "n dim", text: num(d[k], dec) }) : null,
+            d ? h("td", { class: `n ${good(delta, higher)}`, text: signed(delta, dec) }) : null,
+          ),
+        );
+      }
+      wrap.append(table);
+    }
+
+    const b = r.vs_baseline, t = S.targets;
+    if (b && t) {
+      const lines = h("ul", { class: "cmp" });
+      const line = (label, val, ok, need) => lines.append(h("li", {}, `${label}: `, h("b", { class: ok ? "up" : "down", text: val }), need ? h("span", { class: "dim", text: ` (cần ${need})` }) : null));
+      if (b.minutes_pct != null) line("Thời gian so với gán tay", `${signed(b.minutes_pct * 100, 0)}%`, -b.minutes_pct >= t.time_reduction, `≤ −${Math.round(t.time_reduction * 100)}%`);
+      if (b.edits_total_pct != null) line("Thao tác so với gán tay", `${signed(b.edits_total_pct * 100, 0)}%`, -b.edits_total_pct >= t.edit_reduction, `≤ −${Math.round(t.edit_reduction * 100)}%`);
+      if (b.mota_delta != null) line("MOTA so với gán tay", signed(b.mota_delta), b.mota_delta >= -t.quality_drop, `≥ −${t.quality_drop}`);
+      if (b.idf1_delta != null) line("IDF1 so với gán tay", signed(b.idf1_delta), b.idf1_delta >= -t.quality_drop);
+      wrap.append(lines);
+    } else if (r.dieu_kien === "pilot" && !r.an_chat_luong) {
+      wrap.append(h("p", { class: "hint", text: "Chưa có phiên gán tay cùng clip để so." }));
+    }
+    if (r.can_cham_lai) wrap.append(note("Bản kéo về mới hơn lần chấm: bấm Kéo về và chấm lại.", "warn"));
+    return wrap;
+  }
+
+  async function loadResult() {
+    const jobId = S.jobId;
+    if (!jobId || !S.info?.extension_allowed) return;
+    const r = await api(`/api/cvat/job/${jobId}/result`);
+    if (S.jobId !== jobId) return;
+    if (r.ok) {
+      S.result = r.data.row;
+      S.targets = r.data.targets;
+      S.resultError = "";
+    } else if (r.error !== "offline") {
+      S.resultError = r.error;
+    }
+    render();
+  }
+
+  async function syncNow() {
+    S.busy = true;
+    S.resultError = "";
+    render();
+    const r = await api(`/api/cvat/job/${S.jobId}/sync`, "POST");
+    S.busy = false;
+    if (!r.ok) {
+      S.resultError = r.error === "offline" ? "Mất kết nối trackassist ui." : r.error;
+      render();
+      return;
+    }
+    S.syncJob = r.data;
+    render();
+    followSync(r.data.id);
   }
 
   function rowKey(r) {
@@ -429,14 +558,25 @@
     return document.querySelector(".cvat-player-frame-selector input");
   }
 
+  // Frame CVAT đang hiện. Ô frame có thể đang chứa số gõ dở, nên đọc thanh trượt (giá trị thật) trước.
   function currentFrame() {
-    const v = frameInput()?.value;
-    return v === undefined || v === "" ? null : Number(v);
+    const now = document.querySelector(".cvat-player-slider [role=slider]")?.getAttribute("aria-valuenow");
+    const v = now ?? frameInput()?.value;
+    return v === undefined || v === null || v === "" ? null : Number(v);
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // Gõ số vào ô frame của CVAT như người dùng: đặt giá trị, chờ React nhận, rồi Enter.
+  async function waitFrame(frame, ms) {
+    for (let t = 0; t < ms; t += 100) {
+      if (currentFrame() === frame) return true;
+      await sleep(100);
+    }
+    return currentFrame() === frame;
+  }
+
+  // Gõ số vào ô frame của CVAT như người dùng. CVAT nhận số khi Enter hoặc khi rời ô, nhưng chỉ
+  // sau khi React đã vẽ lại với số mới: Enter gửi quá sớm thì CVAT dùng số cũ (máy chậm hay gặp).
   async function jumpTo(frame) {
     S.jumpFail = null;
     const input = frameInput();
@@ -445,16 +585,22 @@
       render();
       return;
     }
+    if (currentFrame() === frame) return;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     input.focus();
     setValue.call(input, String(frame));
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    await sleep(60);
+    await sleep(250);
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
-    await sleep(60);
-    input.blur();
-    await sleep(700);
-    if (currentFrame() !== frame) {
+    let ok = await waitFrame(frame, 1500);
+    if (!ok) {
+      // Cách thứ hai: rời ô (onBlur của CVAT cũng chuyển frame).
+      input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      input.blur();
+      ok = await waitFrame(frame, 2500);
+    }
+    input.blur(); // trả phím tắt (D, F…) về cho CVAT
+    if (!ok) {
       S.jumpFail = frame;
       render();
     }
@@ -511,6 +657,7 @@
     setTimer({ active: false, limit_minutes: S.timer?.limit_minutes });
     render();
     if (S.syncJob) followSync(S.syncJob.id);
+    else loadResult(); // không kéo về được (vd đang có việc khác): vẫn hiện thời gian vừa ghi
   }
 
   async function cancel() {
@@ -528,7 +675,10 @@
       if (!r.ok) return;
       S.syncJob = r.data;
       render();
-      if (r.data.status !== "running") return;
+      if (r.data.status !== "running") {
+        loadResult();
+        return;
+      }
     }
   }
 
@@ -538,9 +688,12 @@
   }
 
   async function pollTimer() {
+    const wasMine = mine();
     const r = await api("/api/timer");
     if (r.ok) {
       setTimer(r.data);
+      // Phiên của job này vừa kết thúc ở nơi khác (vd trang trackassist ui): lấy lại kết quả.
+      if (wasMine && !mine()) setTimeout(loadResult, 1500);
       if (S.infoError === "offline") loadJob(true);
     } else if (r.error === "offline" || r.status <= 0) {
       S.infoError = r.status === -1 ? r.error : "offline";
@@ -554,7 +707,10 @@
     const m = location.pathname.match(JOB_PATH);
     const jobId = m ? Number(m[2]) : null;
     if (!force && jobId === S.jobId) return;
-    Object.assign(S, { jobId, taskId: m ? Number(m[1]) : null, info: null, infoError: null, error: "", stopForm: false, jumpFail: null, activeRow: null });
+    Object.assign(S, {
+      jobId, taskId: m ? Number(m[1]) : null, info: null, infoError: null, error: "", stopForm: false, jumpFail: null, activeRow: null,
+      result: null, resultError: "", syncJob: null, lastStop: null,
+    });
     if (!jobId) {
       render();
       return;
@@ -565,7 +721,10 @@
     if (r.ok) {
       S.info = r.data;
       S.seen = new Set(await store.get(`seen:${r.data.task_name}`, []));
-      if (S.info.extension_allowed) pollTimer();
+      if (S.info.extension_allowed) {
+        pollTimer();
+        loadResult();
+      }
     } else if (r.status === 404) {
       S.infoError = "notours"; // job ngoài tool: chỉ hiện một nhãn nhỏ
     } else {
@@ -621,5 +780,9 @@
       if (S.info?.extension_allowed) pollTimer();
       else if (S.infoError === "offline") loadJob(true); // tự nối lại khi bật trackassist ui
     }, 5000);
+    // Kết quả có thể đổi do trang trackassist ui (Cập nhật, tự đồng bộ): làm mới thưa.
+    setInterval(() => {
+      if (!document.hidden && !S.collapsed && S.info?.extension_allowed && S.syncJob?.status !== "running") loadResult();
+    }, 30000);
   })();
 })();
