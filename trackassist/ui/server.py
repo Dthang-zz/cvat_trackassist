@@ -37,6 +37,14 @@ UPLOAD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")  # không cho "..": lu
 MAX_UPLOAD = 4 * 1024**3
 MAX_FOLDER_IMAGES = 2000  # một thư mục ảnh tải lên (BDD100K: 200 ảnh mỗi chuỗi)
 VIZ_FILE = re.compile(r"^viz_[A-Za-z0-9_]+\.mp4$")
+JOB_URL = re.compile(r"/jobs/(\d+)")
+DRAFT_CONDITIONS = {"pilot", "nhap"}  # phiên mở từ bản nháp của máy
+
+
+def _job_from_url(url: str | None) -> int | None:
+    """cvat_tasks.json cũ chỉ có url: lấy số job từ ``.../tasks/7/jobs/9``."""
+    m = JOB_URL.search(url or "")
+    return int(m.group(1)) if m else None
 
 
 class RunRequest(BaseModel):
@@ -328,6 +336,43 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
             return {"ok": True, "host": host, "version": r.json().get("version")}
         except (requests.RequestException, ValueError) as exc:
             return {"ok": False, "host": host, "error": type(exc).__name__}
+
+    # ------------------------------------------------------------ extension trình duyệt
+
+    @app.get("/api/cvat/job/{job_id}")
+    def cvat_job(job_id: int):
+        """Job CVAT đang mở là phiên nào, kèm chỗ QC nếu là bản nháp. Extension hỏi khi mở trang job.
+
+        Chỉ đọc ``runs/*/cvat_tasks.json`` do tool ghi khi đẩy task, không gọi CVAT.
+        """
+        for t in list_tasks(cfg):
+            jid = t.get("job_id") or _job_from_url(t.get("url"))
+            if jid != job_id:
+                continue
+            clip, cond = t["clip_id"], t["condition"]
+            measured = clip[:1] in MEASURED_PREFIX
+            allowed = not (measured and cfg.get("ui", {}).get("extension_thu", True))
+            out = {
+                "clip_id": clip,
+                "condition": cond,
+                "task_name": t["name"],
+                "task_id": t.get("task_id"),
+                "job_id": job_id,
+                "measured": measured,
+                "extension_allowed": allowed,
+                # Bản nháp tự do (nhap) của clip tự thêm không phải phiên đo: không bấm giờ.
+                "can_time": allowed and cond in CONDITIONS and cond in allowed_conditions(clip),
+                "review": None,
+            }
+            # Chỗ QC chỉ dành cho người sửa bản nháp; phiên gán tay không có bản nháp để soát.
+            review = clip_dir(cfg, clip) / "review.csv"
+            if allowed and cond in DRAFT_CONDITIONS and review.is_file():
+                out["review"] = _read_csv(review)
+            return out
+        raise HTTPException(
+            status_code=404,
+            detail=f"Job {job_id} không do tool này đẩy lên (không có trong cvat_tasks.json của cấu hình đang chạy).",
+        )
 
     # ------------------------------------------------------------ bấm giờ
 

@@ -73,6 +73,9 @@ eval:
 cvat:
   image_quality: 95
 
+ui:
+  extension_thu: true     # extension trình duyệt đang thử: không bấm giờ, không hiện chỗ QC trên clip đo C/K (chỉ tắt sau M3)
+
 import:                   # dữ liệu tự thêm (trackassist import, nút Thêm dữ liệu trên web)
   fps: 5                  # như BDD100K MOT
   duration_s: 10          # 10 giây × 5 fps = 50 ảnh, bằng một clip đo

@@ -109,6 +109,47 @@ def _cfg(tmp_path):
     return cfg
 
 
+def _tasks(out, tasks):
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "cvat_tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
+
+
+def test_cvat_job_maps_job_to_session_and_guards_measured_clips(tmp_path):
+    cfg = _cfg(tmp_path)
+    review = "clip_id,track_id,label,frame_start,frame_end,rule,severity,message\n"
+    _tasks(tmp_path / "runs" / "C01", {
+        "N1-02A_C01_pilot": {"task_id": 5, "job_id": 6, "url": "http://localhost:8080/tasks/5/jobs/6", "condition": "pilot"},
+    })
+    (tmp_path / "runs" / "C01" / "review.csv").write_text(review + 'C01,1,car,0,2,box_nhay,cao,"lệch, đổi ID"\n', encoding="utf-8")
+    p01 = tmp_path / "runs" / "P01"
+    _tasks(p01, {
+        "N1-02A_P01_pilot": {"task_id": 7, "job_id": 8, "condition": "pilot"},
+        # bản ghi cũ không có job_id: lấy từ url
+        "N1-02A_P01_baseline": {"url": "http://localhost:8080/tasks/9/jobs/10", "condition": "baseline"},
+    })
+    (p01 / "review.csv").write_text(review + "P01,3,car,4,9,khuat_dai,vua,track vắng\n", encoding="utf-8")
+    _tasks(tmp_path / "runs" / "U01", {"N1-02A_U01_nhap": {"job_id": 11, "condition": "nhap"}})
+    client = TestClient(create_app(cfg))
+
+    c01 = client.get("/api/cvat/job/6").json()
+    assert (c01["clip_id"], c01["condition"], c01["measured"]) == ("C01", "pilot", True)
+    assert c01["extension_allowed"] is False and c01["can_time"] is False and c01["review"] is None
+
+    p = client.get("/api/cvat/job/8").json()
+    assert p["task_name"] == "N1-02A_P01_pilot" and p["extension_allowed"] and p["can_time"]
+    assert [(r["track_id"], r["frame_start"], r["rule"]) for r in p["review"]] == [("3", "4", "khuat_dai")]
+
+    b = client.get("/api/cvat/job/10").json()
+    assert (b["clip_id"], b["condition"], b["can_time"], b["review"]) == ("P01", "baseline", True, None)
+    u = client.get("/api/cvat/job/11").json()
+    assert u["can_time"] is False and u["review"] is None  # chưa có review.csv, nhap không bấm giờ
+    assert client.get("/api/cvat/job/99").status_code == 404
+
+    cfg["ui"] = {"extension_thu": False}  # sau M3
+    c01 = TestClient(create_app(cfg)).get("/api/cvat/job/6").json()
+    assert c01["extension_allowed"] and c01["can_time"] and c01["review"][0]["message"] == "lệch, đổi ID"
+
+
 def test_overview_reports_step_states_and_plan(tmp_path):
     client = TestClient(create_app(_cfg(tmp_path)))
     ov = client.get("/api/overview").json()
