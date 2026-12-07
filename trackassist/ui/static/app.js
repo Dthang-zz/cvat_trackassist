@@ -39,7 +39,7 @@ const S = {
   autoPaused: false,
   pick: { clip: "", cond: "", ready: false, blind: false },
   cvatSel: {},
-  add: { file: null, kind: null, uploading: false },
+  add: { file: null, files: [], kind: null, uploading: false },
   pendingTab: null,
   res: null,
   changes: null,
@@ -144,7 +144,7 @@ function clipMeta(c) {
   if (src) {
     const what = src.kind === "video"
       ? `giây ${src.start_s}–${Math.round((src.start_s + src.duration_s) * 10) / 10}, ${src.fps} ảnh/giây`
-      : `${src.frames} ảnh từ file zip`;
+      : `${src.frames} ảnh${/\.zip$/i.test(src.source || "") ? " từ file zip" : ""}`;
     return `<b>${esc(src.name)}</b><br><span title="${esc(src.source)}">${esc(src.source)}</span><br>${esc(what)}`;
   }
   if (!c.meta) return "ngoài clips.csv";
@@ -290,11 +290,15 @@ for (const b of document.querySelectorAll("[data-global]")) b.addEventListener("
 
 // ------------------------------------------------------------------ thêm dữ liệu
 const VIDEO_EXT = [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"];
+const IMAGE_EXT = [".jpg", ".jpeg", ".png", ".bmp", ".webp"];
 const fileKind = (name) => {
   const i = name.lastIndexOf(".");
   const ext = i < 0 ? "" : name.slice(i).toLowerCase();
-  return VIDEO_EXT.includes(ext) ? "video" : ext === ".zip" ? "images" : null;
+  return VIDEO_EXT.includes(ext) ? "video" : ext === ".zip" ? "images" : IMAGE_EXT.includes(ext) ? "photo" : null;
 };
+const relPath = (f) => f.relPath || f.webkitRelativePath || f.name;
+const byName = (a, b) => relPath(a).localeCompare(relPath(b), undefined, { numeric: true, sensitivity: "base" });
+const hasAdd = () => Boolean(S.add.file || S.add.files.length);
 const fmtSize = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
 function openAdd(open) {
@@ -303,19 +307,49 @@ function openAdd(open) {
   if (open) syncAdd();
 }
 
+// Nhận một hoặc nhiều file (chọn, kéo thả, hoặc cả thư mục). Nhiều ảnh → một clip, xếp theo tên.
+function setAddFiles(list, dirName) {
+  const all = [...(list || [])];
+  if (all.length <= 1 && (!all.length || fileKind(all[0].name) !== "photo")) return setAddFile(all[0] || null);
+  const photos = all.filter((f) => fileKind(f.name) === "photo").sort(byName);
+  if (!photos.length) {
+    toast("Không thấy ảnh .jpg/.png nào trong những gì bạn chọn.", "err");
+    return;
+  }
+  if (photos.length < all.length && all.some((f) => fileKind(f.name) === "video" || fileKind(f.name) === "images")) {
+    toast("Chọn một video hoặc một file .zip, hoặc chọn nhiều ảnh. Không trộn lẫn được.", "err");
+    return;
+  }
+  S.add.file = null;
+  S.add.files = photos;
+  S.add.kind = "photos";
+  const first = relPath(photos[0]);
+  const dir = dirName || (first.includes("/") ? first.split("/").slice(-2)[0] : "");
+  const size = photos.reduce((s, f) => s + f.size, 0);
+  $("#drop").classList.add("has");
+  $("#drop-main").textContent = `${photos.length} ảnh${dir ? ` trong ${dir}` : ""}`;
+  $("#drop-sub").textContent = `${fmtSize(size)}, từ ${photos[0].name} đến ${photos[photos.length - 1].name}. Bấm để chọn lại.`;
+  if (!$("#add-name").value.trim()) {
+    $("#add-name").value = (dir || photos[0].name.replace(/\.[^.]+$/, "").replace(/[-_ ]?\d+$/, "")).slice(0, 80);
+  }
+  syncAdd();
+}
+
 function setAddFile(f) {
   const kind = f ? fileKind(f.name) : null;
   if (f && !kind) {
-    toast("Chỉ nhận video (.mp4, .mov, .avi, .mkv, .webm) hoặc file .zip chứa ảnh.", "err");
+    toast("Chỉ nhận video (.mp4, .mov, .avi, .mkv, .webm), file .zip ảnh, hoặc ảnh .jpg/.png.", "err");
     return;
   }
+  if (kind === "photo") return setAddFiles([f]);
   S.add.file = f;
+  S.add.files = [];
   S.add.kind = kind;
   $("#drop").classList.toggle("has", Boolean(f));
-  $("#drop-main").textContent = f ? f.name : "Kéo thả file vào đây, hoặc bấm để chọn";
+  $("#drop-main").textContent = f ? f.name : "Kéo thả file hoặc thư mục ảnh vào đây, hoặc bấm để chọn";
   $("#drop-sub").textContent = f
     ? `${fmtSize(f.size)}, ${kind === "video" ? "video" : "ảnh trong file .zip"}. Bấm để chọn file khác.`
-    : "Video .mp4, .mov, .avi, .mkv hoặc file .zip chứa ảnh .jpg/.png";
+    : "Video .mp4, .mov, .avi, .mkv; file .zip ảnh; hoặc nhiều ảnh .jpg/.png (chọn nhiều bằng Ctrl+A)";
   if (f && !$("#add-name").value.trim()) $("#add-name").value = f.name.replace(/\.[^.]+$/, "").slice(0, 80);
   syncAdd();
 }
@@ -327,19 +361,22 @@ function addParams() {
 
 function syncAdd() {
   const kind = S.add.kind || "video";
-  for (const el of document.querySelectorAll("#add-panel [data-kind]")) el.hidden = el.dataset.kind !== kind;
+  for (const el of document.querySelectorAll("#add-panel [data-kind]")) el.hidden = el.dataset.kind !== (kind === "video" ? "video" : "images");
   const auto = $("#add-auto").checked;
   const p = addParams();
-  const n = kind === "video" ? Math.min(Math.round(p.duration * p.fps), 600) : Math.min(p.max, 600);
+  const total = S.add.files.length;
+  const n = kind === "video" ? Math.min(Math.round(p.duration * p.fps), 600) : Math.min(p.max, 600, total || 600);
   // Đo 02/12: 0,7 s/ảnh khi máy rảnh, khoảng 4 s/ảnh khi CVAT (Docker) chạy cùng lúc.
   const lo = Math.max(1, Math.ceil((n * 0.7) / 60));
   const hi = Math.max(lo, Math.ceil((n * 4) / 60));
   const cost = auto ? ` Track trên CPU mất khoảng ${lo === hi ? lo : `${lo}–${hi}`} phút.` : "";
-  $("#add-summary").textContent = !S.add.file
+  $("#add-summary").textContent = !hasAdd()
     ? ""
     : kind === "video"
       ? `Lấy ${n} ảnh, từ giây ${p.start} đến giây ${Math.round((p.start + n / p.fps) * 10) / 10}.${cost}`
-      : `Lấy tối đa ${n} ảnh, xếp theo tên file.${cost}`;
+      : kind === "photos"
+        ? (n === total ? `Tải lên cả ${n} ảnh, xếp theo tên file.${cost}` : `Tải lên ${n} / ${total} ảnh đầu (xếp theo tên file); tăng "Lấy tối đa" để lấy hết.${cost}`)
+        : `Lấy tối đa ${n} ảnh, xếp theo tên file.${cost}`;
   const warn = [];
   if (auto && lastCvat && !lastCvat.ok) warn.push("CVAT đang không kết nối được: dữ liệu vẫn được thêm và chạy tool, nhưng bước đẩy sẽ lỗi. Bật CVAT trước, hoặc bỏ tick để chỉ thêm dữ liệu.");
   $("#add-warn").hidden = !warn.length;
@@ -347,13 +384,13 @@ function syncAdd() {
   const busy = S.ov && S.ov.job && S.ov.job.status === "running";
   const go = $("#add-go");
   go.textContent = S.add.uploading ? "Đang tải lên…" : auto ? "Thêm và đẩy lên CVAT" : "Thêm dữ liệu";
-  go.disabled = !S.add.file || S.add.uploading || busy;
+  go.disabled = !hasAdd() || S.add.uploading || busy;
 }
 
-function uploadFile(file, onProgress) {
+function uploadFile(file, onProgress, extra = "") {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api/upload?name=${encodeURIComponent(file.name)}`);
+    xhr.open("POST", `/api/upload?name=${encodeURIComponent(file.name)}${extra}`);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
     xhr.onload = () => {
       let d = null;
@@ -364,6 +401,26 @@ function uploadFile(file, onProgress) {
     xhr.onerror = () => reject(new Error("Mất kết nối với trackassist ui khi đang tải lên."));
     xhr.send(file);
   });
+}
+
+// Nhiều ảnh: tạo một thư mục trên máy chủ rồi gửi từng ảnh (4 ảnh cùng lúc), kèm số thứ tự để giữ đúng thứ tự.
+async function uploadPhotos(files, onProgress) {
+  const box = await api(`/api/upload/folder?name=${encodeURIComponent($("#add-name").value || "anh")}`, {});
+  const total = files.reduce((s, f) => s + f.size, 0) || 1;
+  const done = new Array(files.length).fill(0);
+  let next = 0;
+  const worker = async () => {
+    while (next < files.length) {
+      const i = next++;
+      await uploadFile(files[i], (r) => {
+        done[i] = r * files[i].size;
+        onProgress(done.reduce((s, x) => s + x, 0) / total);
+      }, `&folder=${encodeURIComponent(box.upload)}&index=${i}`);
+      done[i] = files[i].size;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, files.length) }, worker));
+  return { upload: box.upload };
 }
 
 function writeWaitTab(win, msg, done) {
@@ -391,6 +448,7 @@ function finishPendingTab(job) {
 
 function resetAdd() {
   $("#add-file").value = "";
+  $("#add-dir").value = "";
   $("#add-name").value = "";
   setAddFile(null);
 }
@@ -398,7 +456,7 @@ function resetAdd() {
 async function submitAdd(ev) {
   ev.preventDefault();
   const f = S.add.file;
-  if (!f) return;
+  if (!hasAdd()) return;
   const auto = $("#add-auto").checked;
   // Mở tab ngay lúc người dùng bấm (trình duyệt chặn tab mở sau), rồi chuyển nó sang job CVAT khi xong.
   const win = auto ? window.open("", "_blank") : null;
@@ -407,8 +465,10 @@ async function submitAdd(ev) {
   $("#add-progress").hidden = false;
   syncAdd();
   try {
-    const up = await uploadFile(f, (r) => { $("#add-progress > i").style.width = `${Math.round(r * 100)}%`; });
+    const bar = (r) => { $("#add-progress > i").style.width = `${Math.round(r * 100)}%`; };
     const p = addParams();
+    // Chỉ gửi số ảnh sẽ dùng, không gửi thừa.
+    const up = S.add.kind === "photos" ? await uploadPhotos(S.add.files.slice(0, Math.min(p.max, 600)), bar) : await uploadFile(f, bar);
     const body = { upload: up.upload, name: $("#add-name").value, auto };
     if (S.add.kind === "video") Object.assign(body, { start: p.start, duration: p.duration, fps: p.fps });
     else body.max_frames = p.max;
@@ -432,17 +492,44 @@ async function submitAdd(ev) {
 
 $("#add-toggle").addEventListener("click", () => openAdd($("#add-panel").hidden));
 $("#add-close").addEventListener("click", () => openAdd(false));
-$("#add-file").addEventListener("change", (e) => setAddFile(e.target.files[0] || null));
+$("#add-file").addEventListener("change", (e) => setAddFiles(e.target.files));
+$("#add-dir-btn").addEventListener("click", () => $("#add-dir").click());
+$("#add-dir").addEventListener("change", (e) => setAddFiles(e.target.files));
 $("#add-panel").addEventListener("input", syncAdd);
 $("#add-panel").addEventListener("change", syncAdd);
 $("#add-panel").addEventListener("submit", submitAdd);
 const dropZone = $("#drop");
 for (const t of ["dragenter", "dragover"]) dropZone.addEventListener(t, (e) => { e.preventDefault(); dropZone.classList.add("over"); });
 for (const t of ["dragleave", "drop"]) dropZone.addEventListener(t, () => dropZone.classList.remove("over"));
-dropZone.addEventListener("drop", (e) => {
+// Kéo thả một thư mục: đọc các ảnh bên trong (cả thư mục con).
+function readEntry(entry, path = "") {
+  if (entry.isFile) {
+    return new Promise((res) => entry.file((f) => { f.relPath = path + f.name; res([f]); }, () => res([])));
+  }
+  if (!entry.isDirectory) return Promise.resolve([]);
+  const reader = entry.createReader();
+  const read = () => new Promise((res) => reader.readEntries(res, () => res([])));
+  return (async () => {
+    const out = [];
+    for (let batch = await read(); batch.length; batch = await read()) {
+      for (const x of batch) out.push(...(await readEntry(x, `${path}${entry.name}/`)));
+    }
+    return out;
+  })();
+}
+
+dropZone.addEventListener("drop", async (e) => {
   e.preventDefault();
-  const f = e.dataTransfer && e.dataTransfer.files[0];
-  if (f) setAddFile(f);
+  const dt = e.dataTransfer;
+  if (!dt) return;
+  const entries = [...(dt.items || [])].map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null)).filter(Boolean);
+  if (entries.some((x) => x.isDirectory)) {
+    const files = (await Promise.all(entries.map((x) => readEntry(x)))).flat();
+    const dir = entries.length === 1 && entries[0].isDirectory ? entries[0].name : "";
+    setAddFiles(files, dir);
+  } else {
+    setAddFiles(dt.files);
+  }
 });
 // Thả file ra ngoài khung thì trình duyệt không mở file đó thay cho trang.
 for (const t of ["dragover", "drop"]) window.addEventListener(t, (e) => e.preventDefault());

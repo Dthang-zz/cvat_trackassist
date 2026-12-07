@@ -234,3 +234,53 @@ def test_draft_push_only_for_unmeasured_clips_and_delete_user_clip(tmp_path):
     assert client.delete("/api/clips/U01").status_code == 200
     assert not (tmp_path / "runs" / "U01").exists()
     assert client.delete("/api/clips/U01").status_code == 404
+
+
+class _NoRun:
+    def __init__(self):
+        self.started = []
+
+    def start(self, title, commands, clip=None):
+        self.started.append(commands)
+
+        class J:
+            def to_dict(self, tail=None):
+                return {"id": 1, "title": title, "status": "running"}
+
+        return J()
+
+    def current(self):
+        return None
+
+
+def test_upload_photo_folder_keeps_order_and_adds_clip(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+
+    from trackassist.io.media import extract_images
+
+    runner = _NoRun()
+    client = TestClient(create_app(_cfg(tmp_path), runner=runner))
+    box = client.post("/api/upload/folder", params={"name": "b1c66a42-6f7d68ca"}).json()["upload"]
+    assert (tmp_path / "uploads" / box).is_dir()
+    # Trình duyệt gửi kèm số thứ tự: ảnh "-0000010" đứng sau "-0000002" dù gửi trước.
+    for i, (name, val) in enumerate([("b1c66a42-6f7d68ca-0000002.jpg", 50), ("b1c66a42-6f7d68ca-0000010.jpg", 200)]):
+        ok, buf = cv2.imencode(".jpg", np.full((8, 16, 3), val, np.uint8))
+        r = client.post("/api/upload", params={"name": name, "folder": box, "index": i}, content=buf.tobytes())
+        assert r.status_code == 200, r.text
+    info = extract_images(tmp_path / "uploads" / box, tmp_path / "out")
+    assert info["frames"] == 2 and (info["width"], info["height"]) == (16, 8)
+    assert cv2.imread(str(tmp_path / "out" / "000000.jpg")).mean() < 100  # ảnh index 0 lên trước
+
+    r = client.post("/api/clips/add", json={"upload": box, "auto": False, "max_frames": 200})
+    assert r.status_code == 200, r.text
+    assert runner.started[0][0][:2] == ["import", str(tmp_path / "uploads" / box)]
+    # Chặn: không phải ảnh, thiếu số thứ tự, thư mục lạ, tên ".." (ra ngoài uploads/)
+    jpg = {"name": "a.jpg", "folder": box}
+    assert client.post("/api/upload", params={"name": "a.mp4", "folder": box, "index": 3}, content=b"x").status_code == 400
+    assert client.post("/api/upload", params=jpg, content=b"x").status_code == 400
+    assert client.post("/api/upload", params={**jpg, "folder": "khong-co", "index": 3}, content=b"x").status_code == 400
+    assert client.post("/api/upload", params={**jpg, "folder": "..", "index": 3}, content=b"x").status_code == 400
+    assert client.post("/api/clips/add", json={"upload": ".."}).status_code == 400
+    empty = client.post("/api/upload/folder", params={"name": "rong"}).json()["upload"]
+    assert client.post("/api/clips/add", json={"upload": empty}).status_code == 400

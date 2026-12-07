@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from ..cli import USER_CLIP, _p, clip_dir, export_path, next_user_clip, report_dir
 from ..config import ROOT
 from ..eval.timesheet import CONDITIONS, read_timesheet
-from ..io.media import VIDEO_EXT
+from ..io.media import IMAGE_EXT, MAX_IMAGE_BYTES, VIDEO_EXT
 from .jobs import JobRunner
 from .results import cvat_changes, gt_viz_allowed, list_tasks, results
 from .status import MEASURED_PREFIX, OPENABLE, _read_csv, clip_status, overview
@@ -31,8 +31,9 @@ from .timer import CLIP_RE, SessionTimer, TimerError
 STATIC = Path(__file__).parent / "static"
 VIZ_STAGES = ("raw", "cleaned", "pre")
 UPLOAD_EXT = VIDEO_EXT | {".zip"}
-UPLOAD_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+UPLOAD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")  # không cho "..": luôn nằm trong uploads/
 MAX_UPLOAD = 4 * 1024**3
+MAX_FOLDER_IMAGES = 2000  # một thư mục ảnh tải lên (BDD100K: 200 ảnh mỗi chuỗi)
 VIZ_FILE = re.compile(r"^viz_[A-Za-z0-9_]+\.mp4$")
 
 
@@ -189,37 +190,70 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
 
     uploads = _p(cfg, "uploads")
 
-    @app.post("/api/upload")
-    async def upload(request: Request, name: str):
-        ext = Path(name).suffix.lower()
-        if ext not in UPLOAD_EXT:
-            raise _bad(f"Chỉ nhận video ({', '.join(sorted(VIDEO_EXT))}) hoặc file .zip ảnh.")
-        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).stem).strip("._")[:60] or "file"
+    def _safe_stem(name: str) -> str:
+        return re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).stem).strip("._")[:60] or "file"
+
+    def _new_upload_path(stem: str, ext: str = "") -> Path:
         uploads.mkdir(parents=True, exist_ok=True)
         dst = uploads / f"{time.strftime('%Y%m%d-%H%M%S')}_{stem}{ext}"
         n = 1
         while dst.exists():
             n += 1
             dst = uploads / f"{time.strftime('%Y%m%d-%H%M%S')}-{n}_{stem}{ext}"
+        return dst
+
+    async def _save_stream(request: Request, dst: Path, limit: int, too_big: str) -> int:
         size = 0
         try:
             with dst.open("wb") as fh:
                 async for chunk in request.stream():
                     size += len(chunk)
-                    if size > MAX_UPLOAD:
-                        raise _bad("File lớn hơn 4 GB.")
+                    if size > limit:
+                        raise _bad(too_big)
                     fh.write(chunk)
             if size == 0:
                 raise _bad("File rỗng.")
         except BaseException:
             dst.unlink(missing_ok=True)
             raise
+        return size
+
+    @app.post("/api/upload")
+    async def upload(request: Request, name: str, folder: str | None = None, index: int | None = None):
+        ext = Path(name).suffix.lower()
+        if folder is not None:
+            # Một ảnh trong thư mục ảnh (vd một chuỗi BDD100K). Tên lưu bắt đầu bằng số thứ tự
+            # trình duyệt gửi kèm, để `import` xếp ảnh đúng thứ tự đã chọn.
+            if ext not in IMAGE_EXT:
+                raise _bad(f"Thư mục ảnh chỉ nhận {', '.join(sorted(IMAGE_EXT))}.")
+            if index is None or not 0 <= index < MAX_FOLDER_IMAGES:
+                raise _bad(f"Mỗi lần thêm tối đa {MAX_FOLDER_IMAGES} ảnh.")
+            box = uploads / folder
+            if not UPLOAD_NAME.match(folder) or not box.is_dir():
+                raise _bad("Không thấy thư mục tải lên. Chọn lại ảnh rồi thử lại.")
+            dst = box / f"{index:06d}_{_safe_stem(name)}{ext}"
+            size = await _save_stream(request, dst, MAX_IMAGE_BYTES, "Ảnh lớn hơn 50 MB.")
+            return {"upload": folder, "file": dst.name, "size": size}
+        if ext not in UPLOAD_EXT:
+            raise _bad(f"Chỉ nhận video ({', '.join(sorted(VIDEO_EXT))}), file .zip ảnh hoặc ảnh .jpg/.png.")
+        dst = _new_upload_path(_safe_stem(name), ext)
+        size = await _save_stream(request, dst, MAX_UPLOAD, "File lớn hơn 4 GB.")
         return {"upload": dst.name, "size": size}
+
+    @app.post("/api/upload/folder")
+    def upload_folder(name: str = "anh"):
+        """Tạo thư mục rỗng để nhận từng ảnh (POST /api/upload?folder=...)."""
+        dst = _new_upload_path(_safe_stem(name))
+        dst.mkdir()
+        return {"upload": dst.name}
 
     @app.post("/api/clips/add")
     def add_clip(req: AddClip):
-        if not UPLOAD_NAME.match(req.upload) or not (uploads / req.upload).is_file():
+        src = uploads / req.upload
+        if not UPLOAD_NAME.match(req.upload) or not (src.is_file() or src.is_dir()):
             raise _bad("Không thấy file đã tải lên. Chọn lại file rồi thử lại.")
+        if src.is_dir() and not any(p.suffix.lower() in IMAGE_EXT for p in src.iterdir()):
+            raise _bad("Thư mục tải lên chưa có ảnh nào.")
         try:
             cid = next_user_clip(cfg)
         except SystemExit as exc:
