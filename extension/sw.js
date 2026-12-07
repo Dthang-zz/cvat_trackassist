@@ -7,7 +7,7 @@ const SERVER = "http://127.0.0.1:8765";
 // Chỉ các API extension cần. Mọi đường khác bị từ chối, kể cả khi trang CVAT bị lạ.
 const ROUTES = [
   ["GET", /^\/api\/timer$/],
-  ["POST", /^\/api\/timer\/(start|pause|resume|stop|cancel)$/],
+  ["POST", /^\/api\/timer\/(start|reopen|pause|resume|stop|cancel)$/],
   ["GET", /^\/api\/cvat$/],
   ["GET", /^\/api\/cvat\/job\/\d+(\/result)?$/],
   ["POST", /^\/api\/cvat\/job\/\d+\/sync$/],

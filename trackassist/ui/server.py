@@ -480,6 +480,12 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
             st["warning"] = f"Không thấy clip {st['clip_id']} trên giao diện. Kiểm lại mã clip."
         return st
 
+    @app.post("/api/timer/reopen")
+    def timer_reopen(body: TimerStart):
+        """Sửa tiếp phiên đã ghi (không cho clip đo C/K): đồng hồ chạy tiếp, phút làm cộng dồn."""
+        _check_cond(body.clip_id.strip().upper(), body.dieu_kien.strip())
+        return _timer_call(timer.reopen, body.clip_id.strip().upper(), body.dieu_kien)
+
     @app.post("/api/timer/pause")
     def timer_pause():
         return _timer_call(timer.pause)

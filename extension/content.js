@@ -40,6 +40,7 @@
     result: null, // dòng kết quả của phiên (/api/cvat/job/{id}/result)
     targets: null,
     resultError: "",
+    hist: [], // các lần chấm của phiên, mới nhất trước (lưu trong trình duyệt theo task)
     jumpFail: null, // frame không nhảy được bằng ô frame
     seen: new Set(),
     hideSeen: false,
@@ -150,7 +151,7 @@
     const t = S.timer;
     return JSON.stringify([
       S.jobId, S.info, S.infoError, S.busy, S.error, S.stopForm, S.lastStop, S.syncJob?.status, S.jumpFail,
-      S.result, S.resultError,
+      S.result, S.resultError, S.hist,
       [...S.seen], S.hideSeen, S.collapsed,
       t ? [t.active, t.clip_id, t.dieu_kien, t.paused] : null,
     ]);
@@ -246,10 +247,20 @@
       return box;
     }
     if (!t.active) {
-      box.append(
-        h("p", { class: "hint", text: "Bấm khi ảnh của job đã tải xong. Đồng hồ nằm ở máy chủ: đóng tab không mất giờ." }),
-        h("div", { class: "row" }, button(`Bắt đầu: ${sessionLabel(i)}`, start, "primary")),
-      );
+      const done = S.result?.minutes; // phiên đã có dòng timesheet
+      if (done != null && !i.measured) {
+        box.append(
+          h("p", { class: "hint", text: `Phiên đã ghi ${num(done, 1)} phút${S.result.xong === false ? " (chưa xong)" : ""}. Sửa tiếp: đồng hồ chạy tiếp từ ${num(done, 1)} phút, thời gian giữa hai lần không tính; kết thúc xong tool kéo về và chấm lại.` }),
+          h("div", { class: "row" }, button("Sửa tiếp", reopen, "primary")),
+        );
+      } else if (done != null) {
+        box.append(h("p", { class: "hint", text: `Phiên đã ghi ${num(done, 1)} phút. Clip đo chỉ bấm giờ một lần.` }));
+      } else {
+        box.append(
+          h("p", { class: "hint", text: "Bấm khi ảnh của job đã tải xong. Đồng hồ nằm ở máy chủ: đóng tab không mất giờ." }),
+          h("div", { class: "row" }, button(`Bắt đầu: ${sessionLabel(i)}`, start, "primary")),
+        );
+      }
       return box;
     }
     if (!mine()) {
@@ -263,7 +274,7 @@
     clockEls.add(big);
     box.append(
       big,
-      h("p", { class: "hint", text: `${t.paused ? "Đang nghỉ, không tính giờ." : "Đang tính giờ làm."} Tối đa ${t.limit_minutes || 60} phút một phiên.` }),
+      h("p", { class: "hint", text: `${t.lan > 1 ? `Lần sửa thứ ${t.lan}, giờ cộng dồn. ` : ""}${t.paused ? "Đang nghỉ, không tính giờ." : "Đang tính giờ làm."} Tối đa ${t.limit_minutes || 60} phút một phiên.` }),
     );
     if (S.stopForm) {
       box.append(stopForm());
@@ -314,7 +325,8 @@
 
   function stopResult() {
     const r = S.lastStop;
-    const out = [note(`Đã ghi ${r.phut_lam} phút làm của ${r.clip_id} · ${COND[r.dieu_kien] || r.dieu_kien} vào timesheet. Kết quả ở mục bên dưới.`, "ok")];
+    const what = r.lan > 1 ? `tổng ${num(r.phut_lam, 1)} phút sau ${r.lan} lần làm` : `${num(r.phut_lam, 1)} phút làm`;
+    const out = [note(`Đã ghi ${what} của ${r.clip_id} · ${COND[r.dieu_kien] || r.dieu_kien} vào timesheet. Kết quả mới ở mục bên dưới.`, "ok")];
     if (r.sync?.skipped) out.push(h("p", { class: "hint", text: r.sync.skipped }));
     out.push(h("div", { class: "row" }, button("Ẩn", () => {
       S.lastStop = null;
@@ -363,6 +375,7 @@
     } else {
       box.append(resultBody(r));
     }
+    if (S.hist.length >= 2) box.append(historyBlock());
     const syncing = S.syncJob?.status === "running";
     box.append(
       h(
@@ -439,10 +452,58 @@
       S.result = r.data.row;
       S.targets = r.data.targets;
       S.resultError = "";
+      S.hist = await recordHistory(S.info.task_name, S.result);
+      if (S.jobId !== jobId) return;
     } else if (r.error !== "offline") {
       S.resultError = r.error;
     }
     render();
+  }
+
+  // Ghi lại mỗi lần chấm mới (khác giờ chấm) để so lần này với lần trước. Lần chấm lại mà số
+  // không đổi (vd bấm Kéo về khi chưa sửa gì) chỉ cập nhật giờ, không thêm dòng.
+  async function recordHistory(task, r) {
+    const key = `hist:${task}`;
+    const hist = await store.get(key, []);
+    if (!r?.co_danh_gia || !r.danh_gia_luc) return hist;
+    const q = r.quality || {};
+    const snap = { t: r.danh_gia_luc, minutes: r.minutes, edits: r.edits_total, mota: q.mota ?? null, idf1: q.idf1 ?? null, idsw: q.num_switches ?? null, iou: q.iou_mean ?? null };
+    const last = hist[0];
+    if (last && last.t === snap.t) {
+      // cùng lần chấm: điểm GT có thể vừa hết ẩn (kết thúc phiên) → bổ sung
+      if (snap.mota != null && last.mota == null) hist[0] = snap;
+      else return hist;
+    } else {
+      const same = last && ["minutes", "edits", "mota", "idf1", "idsw"].every((k) => last[k] === snap[k]);
+      if (same) hist[0] = { ...last, t: snap.t };
+      else hist.unshift(snap);
+    }
+    hist.length = Math.min(hist.length, 20);
+    store.set(key, hist);
+    return [...hist];
+  }
+
+  function historyBlock() {
+    const hs = S.hist.slice(0, 6);
+    const [cur, prev] = hs;
+    const wrap = h("div", { class: "hist" }, h("h4", { text: `Các lần chấm (${S.hist.length})` }));
+    const diffs = [];
+    const add = (label, a, b, d, higher) => {
+      if (a == null || b == null || a === b) return;
+      diffs.push(h("span", {}, `${label} `, h("b", { class: good(a - b, higher), text: signed(a - b, d) })));
+    };
+    add("MOTA", cur.mota, prev.mota, 3, true);
+    add("IDF1", cur.idf1, prev.idf1, 3, true);
+    add("IDSW", cur.idsw, prev.idsw, 0, false);
+    add("thao tác", cur.edits, prev.edits, 0, false);
+    add("phút", cur.minutes, prev.minutes, 1, false);
+    wrap.append(h("p", { class: "hint" }, "So với lần chấm trước: ", ...(diffs.length ? diffs.flatMap((x, i) => (i ? [" · ", x] : [x])) : ["không đổi"])));
+    const table = h("table", { class: "qual" }, h("tr", {}, ...["Lúc", "Phút", "Thao tác", "MOTA", "IDF1"].map((x) => h("th", { text: x }))));
+    for (const s of hs) {
+      table.append(h("tr", {}, h("td", { text: `${s.t.slice(11, 16)} ${s.t.slice(8, 10)}/${s.t.slice(5, 7)}` }), h("td", { class: "n", text: num(s.minutes, 1) }), h("td", { class: "n", text: num(s.edits, 0) }), h("td", { class: "n", text: num(s.mota) }), h("td", { class: "n", text: num(s.idf1) })));
+    }
+    wrap.append(table);
+    return wrap;
   }
 
   async function syncNow() {
@@ -660,12 +721,23 @@
     else loadResult(); // không kéo về được (vd đang có việc khác): vẫn hiện thời gian vừa ghi
   }
 
+  async function reopen() {
+    S.lastStop = null;
+    S.syncJob = null;
+    const st = await act("/api/timer/reopen", { clip_id: S.info.clip_id, dieu_kien: S.info.condition });
+    if (st) setTimer(st);
+    render();
+    loadResult(); // điểm so với GT ẩn trong lúc làm tiếp, như tab Kết quả
+  }
+
   async function cancel() {
-    if (!confirm("Bỏ phiên bấm giờ này? Không ghi gì vào timesheet.")) return;
+    const again = (S.timer?.lan || 1) > 1;
+    if (!confirm(again ? "Bỏ lần sửa này? Timesheet giữ như trước khi bấm Sửa tiếp (thay đổi trên CVAT thì vẫn còn)." : "Bỏ phiên bấm giờ này? Không ghi gì vào timesheet.")) return;
     const st = await act("/api/timer/cancel");
     if (st) setTimer(st);
     S.stopForm = false;
     render();
+    loadResult();
   }
 
   async function followSync(id) {

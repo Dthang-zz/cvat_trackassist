@@ -56,7 +56,7 @@ class SessionTimer:
 
     def _seconds(self, st: dict, now: datetime) -> tuple[float, float]:
         start = datetime.strptime(st["bat_dau"], FMT)
-        pause = 0.0
+        pause = float(st.get("nghi_truoc", 0.0))  # giây nghỉ của các lần trước (phiên sửa tiếp)
         for a, b in st["pauses"]:
             end = datetime.strptime(b, FMT) if b else now
             pause += (end - datetime.strptime(a, FMT)).total_seconds()
@@ -79,6 +79,7 @@ class SessionTimer:
             "work_seconds": round(work, 1),
             "pause_seconds": round(pause, 1),
             "limit_minutes": MAX_MINUTES,
+            "lan": st.get("lan", 1),  # lần làm thứ mấy của phiên (sửa tiếp thì > 1)
         }
 
     # ---------------------------------------------------------------- thao tác
@@ -98,9 +99,68 @@ class SessionTimer:
         if dieu_kien not in CONDITIONS:
             raise TimerError(f"Điều kiện phải là một trong {', '.join(sorted(CONDITIONS))}.")
         if (clip_id, dieu_kien) in self._existing_keys():
-            raise TimerError(f"Timesheet đã có phiên {clip_id} {dieu_kien}. Sửa tay file nếu cần làm lại.")
+            hint = "Sửa tay file nếu cần làm lại." if clip_id[:1] in ("C", "K") else "Mở job trên CVAT, bấm Sửa tiếp ở bảng extension để làm thêm (giờ cộng dồn)."
+            raise TimerError(f"Timesheet đã có phiên {clip_id} {dieu_kien}. {hint}")
         self._save({"clip_id": clip_id, "dieu_kien": dieu_kien, "bat_dau": self.now().strftime(FMT), "pauses": []})
         return self.state()
+
+    def reopen(self, clip_id: str, dieu_kien: str) -> dict:
+        """Sửa tiếp một phiên đã ghi: lấy dòng timesheet của phiên ra, đồng hồ chạy tiếp từ tổng cũ.
+
+        Khoảng từ lần kết thúc trước tới bây giờ tính là nghỉ, nên phút làm = tổng các lần.
+        Kết thúc thì ghi lại đúng một dòng cho phiên (báo cáo đọc như cũ); Bỏ phiên thì trả dòng cũ về.
+        """
+        clip_id, dieu_kien = clip_id.strip(), dieu_kien.strip()
+        if self._load() is not None:
+            raise TimerError("Đang có một phiên bấm giờ. Kết thúc hoặc bỏ phiên đó trước.")
+        if not CLIP_RE.match(clip_id) or dieu_kien not in CONDITIONS:
+            raise TimerError(f"Phiên {clip_id} {dieu_kien} không hợp lệ.")
+        if clip_id[:1] in ("C", "K"):
+            raise TimerError(f"{clip_id} là clip đo: mỗi phiên chỉ bấm giờ một lần theo thiết kế thí nghiệm.")
+        header, rows = self._rows()
+        idx = next((i for i in range(len(rows) - 1, -1, -1) if (rows[i]["clip_id"].strip(), rows[i]["dieu_kien"].strip()) == (clip_id, dieu_kien)), None)
+        if idx is None:
+            raise TimerError(f"Timesheet chưa có phiên {clip_id} {dieu_kien}: bấm Bắt đầu.")
+        old = rows[idx]
+        try:
+            start = datetime.strptime(old["bat_dau"].strip(), FMT)
+            end = datetime.strptime(old["ket_thuc"].strip(), FMT)
+            rest = float(old.get("phut_nghi") or 0) * 60
+        except ValueError as exc:
+            raise TimerError(f"Dòng timesheet của {clip_id} {dieu_kien} được sửa tay (thiếu ngày giờ đầy đủ): không nối tiếp được.") from exc
+        now = self.now()
+        if now < end:
+            raise TimerError("Giờ máy đang trước lần kết thúc trước: kiểm lại đồng hồ máy.")
+        old_note = (old.get("ghi_chu") or "").strip()
+        m = re.search(r"\[lần (\d+)\]$", old_note)
+        lan = int(m.group(1)) if m else 1
+        self._save({
+            "clip_id": clip_id,
+            "dieu_kien": dieu_kien,
+            "bat_dau": start.strftime(FMT),
+            "pauses": [[end.strftime(FMT), now.strftime(FMT)]],  # khoảng giữa hai lần làm
+            "nghi_truoc": rest,
+            "lan": lan + 1,
+            "ghi_chu_truoc": re.sub(r"\s*\[lần \d+\]$", "", old_note),
+            "dong_cu": old,  # trả lại nếu bỏ phiên
+        })
+        self._write_rows(header, rows[:idx] + rows[idx + 1 :])
+        return self.state()
+
+    def _rows(self) -> tuple[list[str], list[dict]]:
+        if not self.timesheet_path.is_file():
+            return COLUMNS, []
+        with self.timesheet_path.open(encoding="utf-8-sig", newline="") as fh:
+            reader = csv.DictReader(fh)
+            return [h.strip() for h in (reader.fieldnames or COLUMNS)], [r for r in reader if (r.get("clip_id") or "").strip()]
+
+    def _write_rows(self, header: list[str], rows: list[dict]) -> None:
+        tmp = self.timesheet_path.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=header, restval="", extrasaction="ignore", lineterminator="\n")
+            w.writeheader()
+            w.writerows(rows)
+        tmp.replace(self.timesheet_path)
 
     def pause(self) -> dict:
         st = self._need_active()
@@ -127,6 +187,9 @@ class SessionTimer:
         if st["pauses"] and st["pauses"][-1][1] is None:
             st["pauses"][-1][1] = now.strftime(FMT)
         work, pause = self._seconds(st, now)
+        lan = st.get("lan", 1)
+        if lan > 1:  # phiên sửa tiếp: giữ ghi chú cũ, đánh dấu số lần làm
+            ghi_chu = "; ".join(x for x in (st.get("ghi_chu_truoc", ""), ghi_chu) if x) + f" [lần {lan}]"
         row = {
             "clip_id": st["clip_id"],
             "dieu_kien": st["dieu_kien"],
@@ -134,14 +197,16 @@ class SessionTimer:
             "ket_thuc": now.strftime(FMT),
             "phut_nghi": f"{pause / 60:.2f}",
             "xong": "1" if xong else "0",
-            "ghi_chu": ghi_chu,
+            "ghi_chu": ghi_chu.strip(),
         }
         self._append(row)
         self._save(None)
-        return {**row, "phut_lam": round(work / 60, 1)}
+        return {**row, "phut_lam": round(work / 60, 1), "lan": lan}
 
     def cancel(self) -> None:
-        self._need_active()
+        st = self._need_active()
+        if st.get("dong_cu"):  # bỏ lần sửa tiếp: phiên giữ đúng như trước khi mở lại
+            self._append(st["dong_cu"])
         self._save(None)
 
     def _append(self, row: dict) -> None:

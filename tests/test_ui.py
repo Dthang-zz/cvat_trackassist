@@ -71,6 +71,46 @@ def test_timer_stop_while_paused_and_unfinished_needs_note(tmp_path):
     assert sessions[0].minutes == 60.0 and sessions[0].xong is False
 
 
+def test_timer_reopen_adds_up_minutes_and_keeps_one_row(tmp_path):
+    clk = FakeClock()
+    t = _timer(tmp_path, clk)
+    ts = tmp_path / "logs" / "timesheet.csv"
+    t.start("P01", "pilot")
+    clk.add(minutes=10)
+    t.pause()
+    clk.add(minutes=2)
+    t.resume()
+    clk.add(minutes=5)
+    assert t.stop(True, "lần đầu")["phut_lam"] == 15.0
+    with pytest.raises(TimerError, match="Sửa tiếp"):
+        t.start("P01", "pilot")
+
+    clk.add(hours=3)  # nghỉ giữa hai lần: không tính
+    st = t.reopen("P01", "pilot")
+    assert st["lan"] == 2 and st["work_seconds"] == 15 * 60
+    assert read_timesheet(ts)[0] == []  # dòng cũ được lấy ra trong lúc làm tiếp
+    clk.add(minutes=4)
+    row = t.stop(False, "còn track 9")
+    assert row["phut_lam"] == 19.0 and row["lan"] == 2 and row["ghi_chu"] == "lần đầu; còn track 9 [lần 2]"
+    sessions, problems = read_timesheet(ts)
+    assert problems == [] and [(s.minutes, s.xong) for s in sessions] == [(19.0, False)]
+
+    clk.add(minutes=30)
+    assert t.reopen("P01", "pilot")["lan"] == 3
+    clk.add(minutes=7)
+    t.cancel()  # bỏ lần 3: phiên giữ nguyên như sau lần 2
+    sessions, _ = read_timesheet(ts)
+    assert [(s.minutes, s.ghi_chu) for s in sessions] == [(19.0, "lần đầu; còn track 9 [lần 2]")]
+
+    t.start("C01", "pilot")
+    clk.add(minutes=3)
+    t.stop(True)
+    with pytest.raises(TimerError, match="clip đo"):
+        t.reopen("C01", "pilot")
+    with pytest.raises(TimerError, match="chưa có phiên"):
+        t.reopen("P02", "pilot")
+
+
 def test_timer_rejects_bad_input(tmp_path):
     t = _timer(tmp_path, FakeClock())
     for args in (("C1", "pilot"), ("C01", "sai"), ("", "pilot")):
