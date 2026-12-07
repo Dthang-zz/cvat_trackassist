@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from ..cli import GT_OPEN_PREFIX, _p, clip_dir, export_path, report_dir
 from ..eval.timesheet import read_timesheet
 from .timer import CLIP_RE
 
-QUALITY = ("mota", "idf1", "num_switches", "num_false_positives", "num_misses", "label_acc")
+QUALITY = ("mota", "idf1", "num_switches", "num_false_positives", "num_misses", "label_acc", "motp")
 EDITS = (
     "edits_kf_added",
     "edits_kf_changed",
@@ -40,9 +41,17 @@ _draft_cache: dict[Path, tuple[tuple, dict | None]] = {}
 
 def _f(v):
     try:
-        return None if v in (None, "") else float(v)
+        x = None if v in (None, "") else float(v)
     except (TypeError, ValueError):
         return None
+    return None if x is None or math.isnan(x) else x
+
+
+def _with_iou(q: dict | None) -> dict | None:
+    """Thêm ``iou_mean``: IoU trung bình của các cặp box đã khớp GT. motmetrics lưu MOTP = trung bình (1 − IoU)."""
+    if q is not None:
+        q["iou_mean"] = round(1 - q["motp"], 4) if q.get("motp") is not None else None
+    return q
 
 
 def parse_ts(text: str | None) -> datetime | None:
@@ -194,7 +203,7 @@ def draft_metrics(cfg: dict, clip: str) -> dict | None:
         met = evaluate(
             load_clip(files[0]), load_clip(files[1]), load_ignore(files[2]), cfg["eval"]["iou_thr"], cfg["data"]["min_box_height"]
         )
-        value = {k: round(float(met[k]), 4) for k in QUALITY if k in met}
+        value = _with_iou({k: _f(round(float(met[k]), 4)) for k in QUALITY if k in met})
     except (OSError, ValueError, KeyError):
         value = None
     _draft_cache[out] = (stamp, value)
@@ -223,7 +232,7 @@ def _row(cfg: dict, r: dict | None, task: dict | None, sess, key: str, active: s
         "edits_total": _f(r.get("edits_total")),
         "edits": {k[6:]: _f(r.get(k)) for k in EDITS if _f(r.get(k)) is not None},
         "kf_kept_ratio": _f(r.get("kf_kept_ratio")),
-        "quality": {k: _f(r.get(k)) for k in QUALITY} if has_gt else None,
+        "quality": _with_iou({k: _f(r.get(k)) for k in QUALITY}) if has_gt else None,
         "danh_gia_luc": r.get("danh_gia_luc") or None,
         "export": exp.name if exp.is_file() else None,
         # File kéo về mới hơn lần chấm (vd kéo bằng terminal mà chưa chạy eval): cần chấm lại.
@@ -278,7 +287,7 @@ def results(cfg: dict, targets: dict, timer_state: dict | None = None) -> dict:
             if cur is not None and base:
                 cmp[f"{k}_pct"] = round((cur - base) / base, 4)
         if r["quality"] and b["quality"]:
-            for k in ("mota", "idf1", "num_switches"):
+            for k in ("mota", "idf1", "num_switches", "iou_mean"):
                 if r["quality"][k] is not None and b["quality"][k] is not None:
                     cmp[f"{k}_delta"] = round(r["quality"][k] - b["quality"][k], 4)
         r["vs_baseline"] = cmp or None

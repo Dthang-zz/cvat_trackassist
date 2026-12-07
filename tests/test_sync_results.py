@@ -182,7 +182,7 @@ def _session_row(cond, mota, edits, **kw):
 
 def test_results_hide_quality_until_session_logged_and_compare_pairs(tmp_path):
     cfg = _cfg(tmp_path)
-    _write(tmp_path / "results" / "sessions.csv", [_session_row("baseline", 0.8, 100), _session_row("pilot", 0.79, 40, kf_kept_ratio=0.6)])
+    _write(tmp_path / "results" / "sessions.csv", [_session_row("baseline", 0.8, 100, motp=0.3), _session_row("pilot", 0.79, 40, kf_kept_ratio=0.6, motp=0.25)])
     ts = tmp_path / "logs" / "timesheet.csv"
     ts.parent.mkdir(parents=True)
     ts.write_text("clip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\nC01,baseline,2026-12-08 14:00,2026-12-08 14:40,0,1,\n", encoding="utf-8")
@@ -201,7 +201,8 @@ def test_results_hide_quality_until_session_logged_and_compare_pairs(tmp_path):
     res = results(cfg, TARGETS)
     p = next(r for r in res["rows"] if r["dieu_kien"] == "pilot")
     assert p["quality"]["mota"] == 0.79 and p["draft"] is not None
-    assert p["vs_baseline"] == {"minutes_pct": -0.5, "edits_total_pct": -0.6, "mota_delta": -0.01, "idf1_delta": -0.01, "num_switches_delta": 0.0}
+    assert p["quality"]["iou_mean"] == 0.75 and p["draft"]["iou_mean"] is not None  # IoU TB = 1 − MOTP
+    assert p["vs_baseline"] == {"minutes_pct": -0.5, "edits_total_pct": -0.6, "mota_delta": -0.01, "idf1_delta": -0.01, "num_switches_delta": 0.0, "iou_mean_delta": 0.05}
     assert res["pairs"] == 1 and all(c["ok"] for c in res["checks"])
     assert p["gt_viz"]  # mọi phiên trong phân công đã ghi xong
 

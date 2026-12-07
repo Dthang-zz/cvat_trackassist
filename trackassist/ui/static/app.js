@@ -857,6 +857,16 @@ function hideForMe(r) {
   return S.res.rows.some((x) => x.clip_id === r.clip_id && x.key !== r.key && !x.xong);
 }
 
+// Điểm so với GT được hiện không (cùng điều kiện với ô Chất lượng).
+const qualityShown = (r) => Boolean(!r.an_chat_luong && !(hideForMe(r) && r.co_gt) && !r.chua_lam && r.co_danh_gia && r.co_gt && r.quality);
+
+function iouCell(r) {
+  if (!qualityShown(r) || r.quality.iou_mean == null) return "—";
+  const d = r.draft && r.draft.iou_mean != null ? r.quality.iou_mean - r.draft.iou_mean : null;
+  const sub = d == null ? "" : `<div class="sub-line" title="Bản nháp của máy: IoU TB ${num(r.draft.iou_mean)}">nháp ${num(r.draft.iou_mean)} <span class="${arrow(d, "higher")}">${signed(d)}</span></div>`;
+  return `<span class="big">${num(r.quality.iou_mean)}</span>${sub}`;
+}
+
 function qualityCell(r) {
   if (r.an_chat_luong) return `<span class="hidden-q">${r.dang_bam_gio ? "Ẩn khi đang bấm giờ" : "Ẩn tới khi kết thúc phiên trên màn Bấm giờ"}</span>`;
   if (hideForMe(r) && r.co_gt) return `<span class="hidden-q">Ẩn tới khi mọi phiên trên ${esc(r.clip_id)} đã xong</span>`;
@@ -886,6 +896,7 @@ function compareCell(r) {
     if (b.edits_total_pct != null) lines.push(`<span>Thao tác so với gán tay: <span class="${-b.edits_total_pct >= t.edit_reduction ? "up" : "down"}">${signed(b.edits_total_pct * 100, 0)}%</span> (cần ≤ −${Math.round(t.edit_reduction * 100)}%)</span>`);
     if (b.mota_delta != null) lines.push(`<span>MOTA so với gán tay: <span class="${b.mota_delta >= -t.quality_drop ? "up" : "down"}">${signed(b.mota_delta)}</span> (cần ≥ −${t.quality_drop})</span>`);
     if (b.idf1_delta != null) lines.push(`<span>IDF1 so với gán tay: <span class="${b.idf1_delta >= -t.quality_drop ? "up" : "down"}">${signed(b.idf1_delta)}</span></span>`);
+    if (b.iou_mean_delta != null) lines.push(`<span>IoU TB so với gán tay: <span class="${arrow(b.iou_mean_delta, "higher")}">${signed(b.iou_mean_delta)}</span> (tham khảo)</span>`);
   } else if (r.dieu_kien === "pilot" && !b) {
     lines.push(`<span class="hidden-q">Chưa có phiên gán tay cùng clip để so</span>`);
   }
@@ -982,21 +993,23 @@ function renderResults() {
         <td class="num"><span class="big">${r.minutes == null ? "—" : esc(fmtMin(r.minutes))}</span>${r.xong === false ? `<div class="sub-line down">chưa xong</div>` : ""}</td>
         <td class="num"><span class="big" title="${esc(editsDetail(r.edits))}">${r.edits_total == null ? "—" : num(r.edits_total, 0)}</span></td>
         <td class="num">${r.kf_kept_ratio == null ? "—" : pct(r.kf_kept_ratio)}</td>
+        <td class="num">${iouCell(r)}</td>
         <td>${qualityCell(r)}</td>
         <td>${compareCell(r)}</td>
         <td>${cvatCell(r)}</td>
         <td>${actionsCell(r)}</td></tr>`).join("")
-    : `<tr><td colspan="8" class="empty">Chưa có phiên nào.</td></tr>`;
+    : `<tr><td colspan="9" class="empty">Chưa có phiên nào.</td></tr>`;
   $("#res-nhap").innerHTML = R.nhap.length
     ? R.nhap.map((r) => `<tr data-key="${esc(r.key)}" class="${r.key === S.resFocus ? "focus" : ""}">
         <td>${sessionCell(r)}</td>
         <td class="num"><span class="big">${r.edits_total == null ? "—" : num(r.edits_total, 0)}</span></td>
         <td class="num">${r.kf_kept_ratio == null ? "—" : pct(r.kf_kept_ratio)}</td>
+        <td class="num">${iouCell(r)}</td>
         <td class="sub-line">${esc(editsDetail(r.edits)) || "—"}</td>
         <td>${qualityCell(r)}${r.co_gt ? compareCell(r) : ""}</td>
         <td>${cvatCell(r)}</td>
         <td>${actionsCell(r)}</td></tr>`).join("")
-    : `<tr><td colspan="7" class="empty">Chưa có bản nháp tự do nào.</td></tr>`;
+    : `<tr><td colspan="8" class="empty">Chưa có bản nháp tự do nào.</td></tr>`;
   if (S.resFocus && !S.resScrolled) {
     const tr = document.querySelector(`#tab-results tr.focus`);
     if (tr) { tr.scrollIntoView({ block: "center" }); S.resScrolled = true; }

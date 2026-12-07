@@ -86,7 +86,7 @@
     <p class="note">Mỗi phiên một dòng: thời gian lấy từ timesheet, thao tác và chất lượng lấy từ bản kéo về từ CVAT. Clip có GT mới tính MOTA/IDF1; không có GT thì chỉ đo công sửa.</p>
     <div class="table-wrap">
       <table class="res">
-        <thead><tr><th>Phiên</th><th class="num">Thời gian</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th>Chất lượng so với GT</th><th>So sánh</th><th>CVAT</th><th></th></tr></thead>
+        <thead><tr><th>Phiên</th><th class="num">Thời gian</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th class="num" title="IoU trung bình giữa box của bạn và box GT, chỉ tính các cặp đã khớp (IoU ≥ 0,5). Càng gần 1 box càng khít.">IoU TB</th><th>Chất lượng so với GT</th><th>So sánh</th><th>CVAT</th><th></th></tr></thead>
         <tbody id="res-rows"></tbody>
       </table>
     </div>
@@ -94,7 +94,7 @@
     <p class="note">Task “Bản nháp” của dữ liệu tự thêm (U..), clip tune/khói/luyện tập. Lưu riêng ở results/nhap_sessions.csv, không vào báo cáo.</p>
     <div class="table-wrap">
       <table class="res">
-        <thead><tr><th>Phiên</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th>Chi tiết sửa</th><th>Chất lượng so với GT</th><th>CVAT</th><th></th></tr></thead>
+        <thead><tr><th>Phiên</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th class="num" title="IoU trung bình giữa box của bạn và box GT, chỉ tính các cặp đã khớp (IoU ≥ 0,5). Càng gần 1 box càng khít.">IoU TB</th><th>Chi tiết sửa</th><th>Chất lượng so với GT</th><th>CVAT</th><th></th></tr></thead>
         <tbody id="res-nhap"></tbody>
       </table>
     </div>
