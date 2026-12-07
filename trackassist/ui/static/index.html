@@ -13,6 +13,7 @@
   <nav class="tabs" role="tablist" aria-label="Màn hình">
     <button role="tab" id="tab-btn-clips" data-tab="clips" aria-controls="tab-clips">Clip</button>
     <button role="tab" id="tab-btn-timer" data-tab="timer" aria-controls="tab-timer">Bấm giờ<span id="tab-live" class="tab-live" hidden></span></button>
+    <button role="tab" id="tab-btn-results" data-tab="results" aria-controls="tab-results">Kết quả<span id="tab-sync" class="tab-sync" hidden title="Số phiên có thay đổi mới trên CVAT chưa kéo về"></span></button>
   </nav>
   <label class="who">Bạn là <select id="person"><option value="">chọn…</option></select></label>
 </header>
@@ -60,6 +61,35 @@
       <table>
         <thead><tr><th>Clip</th><th>Phiên</th><th>Các bước của tool</th><th>Xem</th><th></th></tr></thead>
         <tbody id="clip-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-results" role="tabpanel" aria-labelledby="tab-btn-results" hidden>
+    <div class="toolbar">
+      <p class="hint" id="res-hint">Đang đọc kết quả…</p>
+      <div class="actions">
+        <label class="auto sync-toggle" title="Khi CVAT có bản lưu mới và job đã đứng yên 1 phút, tự kéo về và chấm lại. Không động tới phiên đang bấm giờ."><input type="checkbox" id="auto-sync"> Tự cập nhật từ CVAT</label>
+        <button class="btn" id="res-check" title="Hỏi CVAT xem phiên nào vừa được lưu">Kiểm tra CVAT</button>
+        <button class="btn" data-global="eval" title="trackassist eval">Chấm lại mọi export</button>
+        <button class="btn" data-global="report" title="trackassist report">Lập báo cáo</button>
+      </div>
+    </div>
+    <div id="res-checks"></div>
+    <h2>Các phiên</h2>
+    <p class="note">Mỗi phiên một dòng: thời gian lấy từ timesheet, thao tác và chất lượng lấy từ bản kéo về từ CVAT. Clip có GT mới tính MOTA/IDF1; không có GT thì chỉ đo công sửa.</p>
+    <div class="table-wrap">
+      <table class="res">
+        <thead><tr><th>Phiên</th><th class="num">Thời gian</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th>Chất lượng so với GT</th><th>So sánh</th><th>CVAT</th><th></th></tr></thead>
+        <tbody id="res-rows"></tbody>
+      </table>
+    </div>
+    <h2>Bản nháp tự do (không dùng để đo)</h2>
+    <p class="note">Task “Bản nháp” của dữ liệu tự thêm (U..), clip tune/khói/luyện tập. Lưu riêng ở results/nhap_sessions.csv, không vào báo cáo.</p>
+    <div class="table-wrap">
+      <table class="res">
+        <thead><tr><th>Phiên</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th>Chi tiết sửa</th><th>Chất lượng so với GT</th><th>CVAT</th><th></th></tr></thead>
+        <tbody id="res-nhap"></tbody>
       </table>
     </div>
   </section>

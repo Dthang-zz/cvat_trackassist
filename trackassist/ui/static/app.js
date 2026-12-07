@@ -13,6 +13,14 @@ const COND_NOTE = {
   hieu_chuan: "Gán tay clip C00 để cả nhóm so bản và chốt guideline v1.",
 };
 const STATE_TEXT = { done: "đã chạy", missing: "chưa chạy", stale: "cũ, cần chạy lại" };
+const TABS = ["clips", "timer", "results"];
+const SYNC_TEXT = {
+  moi_nhat: "Đã kéo bản mới nhất",
+  co_thay_doi: "Có thay đổi mới",
+  chua_keo: "Đã sửa, chưa kéo về",
+  chua_sua: "Chưa ai lưu trên CVAT",
+  khong_thay: "Không thấy task trên CVAT",
+};
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -22,7 +30,7 @@ const store = {
 const S = {
   ov: null,
   person: store.get("ta.person") || "",
-  tab: ["#timer", "#clips"].includes(location.hash) ? location.hash.slice(1) : store.get("ta.tab") === "timer" ? "timer" : "clips",
+  tab: TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : TABS.includes(store.get("ta.tab")) ? store.get("ta.tab") : "clips",
   job: null,
   jobPoll: null,
   cvatOpen: new Set(),
@@ -34,6 +42,10 @@ const S = {
   cvatSel: {},
   add: { file: null, kind: null, uploading: false },
   pendingTab: null,
+  res: null,
+  changes: null,
+  autoSync: store.get("ta.autoSync") === "1",
+  autoTried: {},
 };
 
 // Mỗi lần vẽ lại, thay hẳn khối con để các bộ nghe sự kiện cũ bị bỏ theo.
@@ -77,9 +89,9 @@ function setTab(name) {
   store.set("ta.tab", name);
   history.replaceState(null, "", `#${name}`);
   for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
-  $("#tab-clips").hidden = name !== "clips";
-  $("#tab-timer").hidden = name !== "timer";
+  for (const t of TABS) $(`#tab-${t}`).hidden = name !== t;
   if (name === "timer") { loadTimer(); loadTimesheet(); }
+  if (name === "results") { loadResults(); pollChanges(); }
 }
 
 function renderPeople() {
@@ -478,6 +490,8 @@ async function pollJob() {
       toast(j.status === "ok" ? `Xong: ${j.title}` : `Lỗi khi chạy ${j.title}. Xem log ở cuối trang.`, j.status === "ok" ? "" : "err");
       await loadOverview();
       finishPendingTab(j);
+      if (S.tab === "results") loadResults();
+      pollChanges();
     }
   } catch (e) {
     clearInterval(S.jobPoll);
@@ -517,7 +531,10 @@ async function timerAction(path, body) {
     if (path === "stop") {
       S.finishing = false;
       S.autoPaused = false;
-      toast(`Đã ghi vào timesheet: ${res.clip_id} ${COND[res.dieu_kien]} ${res.nguoi}, làm ${fmtMin(res.phut_lam)}.`);
+      const sync = res.sync || {};
+      const tail = sync.job ? " Đang kéo bản đã sửa từ CVAT về để chấm, xem ở tab Kết quả." : sync.skipped ? ` Chưa kéo về: ${sync.skipped}` : "";
+      toast(`Đã ghi vào timesheet: ${res.clip_id} ${COND[res.dieu_kien]} ${res.nguoi}, làm ${fmtMin(res.phut_lam)}.${tail}`, sync.skipped ? "err" : "");
+      if (sync.job) followJob(sync.job);
       loadTimesheet();
       loadOverview();
       await loadTimer();
@@ -717,6 +734,198 @@ async function loadTimesheet() {
   }
 }
 
+// ------------------------------------------------------------------ kết quả, đồng bộ CVAT
+const num = (v, d = 3) => (v == null ? "—" : Number(v).toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const pct = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+const signed = (v, d = 3) => (v == null ? "—" : `${v > 0 ? "+" : ""}${num(v, d)}`);
+const fmtAge = (sec) => (sec == null ? "" : sec < 90 ? `${sec} giây trước` : sec < 5400 ? `${Math.round(sec / 60)} phút trước` : `${Math.round(sec / 3600)} giờ trước`);
+
+async function loadResults() {
+  try {
+    S.res = await api("/api/results");
+  } catch (e) {
+    $("#res-hint").textContent = `Không đọc được kết quả: ${e.message}`;
+    return;
+  }
+  renderResults();
+}
+
+async function pollChanges() {
+  try {
+    S.changes = await api("/api/cvat/changes");
+  } catch {
+    S.changes = { ok: false, tasks: [] };
+  }
+  const pending = S.changes.tasks.filter((t) => t.state === "co_thay_doi" || t.state === "chua_keo");
+  const badge = $("#tab-sync");
+  badge.hidden = !pending.length;
+  badge.textContent = pending.length;
+  if (S.tab === "results" && S.res) renderResults();
+  // Tự cập nhật: mỗi lần một phiên, khi máy rảnh, job đã đứng yên đủ lâu và không phải phiên đang bấm giờ.
+  const busy = (S.job && S.job.status === "running") || (S.ov && S.ov.job && S.ov.job.status === "running");
+  if (S.autoSync && !busy) {
+    // Phiên vừa tự cập nhật mà vẫn báo thay đổi (vd kéo về lỗi) thì đợi 5 phút mới thử lại, tránh lặp lỗi.
+    const now = Date.now();
+    const t = pending.find((x) => x.auto_ok && !(S.autoTried[x.key] > now - 300000));
+    if (t) {
+      S.autoTried[t.key] = now;
+      run("sync", { clip: t.clip_id, condition: t.condition, person: t.person });
+    }
+  }
+}
+
+const changeOf = (key) => (S.changes && S.changes.tasks ? S.changes.tasks.find((t) => t.key === key) : null);
+
+// Clip đo C/K: chưa làm xong phiên của mình trên clip thì không xem điểm của người khác (tránh bị ảnh hưởng).
+function hideForMe(r) {
+  if (!S.person || r.nguoi === S.person || !/^[CK]/.test(r.clip_id) || !S.ov) return false;
+  const mine = S.ov.plan.filter((p) => p.clip_id === r.clip_id && p.nguoi === S.person);
+  return mine.some((p) => {
+    const s = S.res.rows.find((x) => x.key === `${p.clip_id}|${p.dieu_kien}|${p.nguoi}`);
+    return !(s && s.xong);
+  });
+}
+
+function qualityCell(r) {
+  if (r.an_chat_luong) return `<span class="hidden-q">${r.dang_bam_gio ? "Ẩn khi đang bấm giờ" : "Ẩn tới khi kết thúc phiên trên màn Bấm giờ"}</span>`;
+  if (hideForMe(r)) return `<span class="hidden-q">Ẩn tới khi bạn xong phiên của mình trên ${esc(r.clip_id)}</span>`;
+  if (!r.co_danh_gia) return `<span class="hidden-q">Chưa có bản kéo về</span>`;
+  if (!r.co_gt) return `<span class="hidden-q">Không có GT: chỉ đo công sửa</span>`;
+  const q = r.quality;
+  return `<dl class="qual">
+    <dt>MOTA</dt><dd>${num(q.mota)}</dd><dt>IDF1</dt><dd>${num(q.idf1)}</dd>
+    <dt>IDSW</dt><dd>${num(q.num_switches, 0)}</dd><dt>Thừa / sót</dt><dd>${num(q.num_false_positives, 0)} / ${num(q.num_misses, 0)}</dd>
+    ${q.label_acc != null ? `<dt>Đúng nhãn</dt><dd>${pct(q.label_acc)}</dd>` : ""}</dl>`;
+}
+
+const arrow = (v, better) => (v == null ? "" : (better === "higher" ? v >= 0 : v <= 0) ? "up" : "down");
+
+function compareCell(r) {
+  const lines = [];
+  if (r.draft && r.quality) {
+    const d = r.quality.mota - r.draft.mota;
+    const di = r.quality.idf1 - r.draft.idf1;
+    lines.push(`<span title="Bản nháp của máy: MOTA ${num(r.draft.mota)}, IDF1 ${num(r.draft.idf1)}">So với nháp: MOTA <span class="${arrow(d, "higher")}">${signed(d)}</span>, IDF1 <span class="${arrow(di, "higher")}">${signed(di)}</span></span>`);
+  }
+  const b = r.vs_baseline;
+  if (b && !hideForMe(r)) {
+    const t = S.res.targets;
+    if (b.minutes_pct != null) lines.push(`<span>Thời gian so với gán tay: <span class="${-b.minutes_pct >= t.time_reduction ? "up" : "down"}">${signed(b.minutes_pct * 100, 0)}%</span> (cần ≤ −${Math.round(t.time_reduction * 100)}%)</span>`);
+    if (b.edits_total_pct != null) lines.push(`<span>Thao tác so với gán tay: <span class="${-b.edits_total_pct >= t.edit_reduction ? "up" : "down"}">${signed(b.edits_total_pct * 100, 0)}%</span> (cần ≤ −${Math.round(t.edit_reduction * 100)}%)</span>`);
+    if (b.mota_delta != null) lines.push(`<span>MOTA so với gán tay: <span class="${b.mota_delta >= -t.quality_drop ? "up" : "down"}">${signed(b.mota_delta)}</span> (cần ≥ −${t.quality_drop})</span>`);
+    if (b.idf1_delta != null) lines.push(`<span>IDF1 so với gán tay: <span class="${b.idf1_delta >= -t.quality_drop ? "up" : "down"}">${signed(b.idf1_delta)}</span></span>`);
+  } else if (r.dieu_kien === "pilot" && !b) {
+    lines.push(`<span class="hidden-q">Chưa có phiên gán tay cùng clip để so</span>`);
+  }
+  return lines.length ? `<div class="cmp">${lines.join("")}</div>` : "";
+}
+
+function cvatCell(r) {
+  const parts = [];
+  const ch = changeOf(r.key);
+  if (ch) {
+    const age = ch.state === "co_thay_doi" || ch.state === "chua_keo" ? ` <span class="sub-line">lưu ${fmtAge(ch.idle_seconds)}</span>` : "";
+    parts.push(`<span class="sync ${ch.state}">${esc(SYNC_TEXT[ch.state] || ch.state)}</span>${age}`);
+  } else if (r.task) {
+    parts.push(`<span class="sync">${S.changes && !S.changes.ok ? "Không hỏi được CVAT" : "Đang kiểm…"}</span>`);
+  } else {
+    parts.push(`<span class="sub-line">Task không đẩy từ tool này</span>`);
+  }
+  if (r.can_cham_lai) parts.push(`<span class="sub-line down">Bản kéo về mới hơn lần chấm</span>`);
+  if (r.danh_gia_luc) parts.push(`<span class="sub-line">Chấm lúc ${esc(r.danh_gia_luc.slice(11, 16))} ${esc(r.danh_gia_luc.slice(8, 10))}/${esc(r.danh_gia_luc.slice(5, 7))}</span>`);
+  return parts.join("<br>");
+}
+
+function actionsCell(r) {
+  const busy = S.job && S.job.status === "running";
+  const dis = busy ? "disabled" : "";
+  const a = [];
+  if (r.task) {
+    a.push(`<button class="btn ${(changeOf(r.key) || {}).state === "co_thay_doi" || (changeOf(r.key) || {}).state === "chua_keo" ? "primary" : ""}" data-res="sync" ${dis} title="Kéo bản mới nhất từ CVAT về rồi chấm lại">Cập nhật</button>`);
+    if (r.task.url) a.push(`<a href="${esc(r.task.url)}" target="_blank" rel="noopener">Mở CVAT ↗</a>`);
+  } else if (r.can_cham_lai) {
+    a.push(`<button class="btn" data-global-res="eval" ${dis}>Chấm lại</button>`);
+  }
+  if (r.export) {
+    a.push(r.viz_export
+      ? `<a href="/files/${esc(r.clip_id)}/${esc(r.viz_export)}" target="_blank" rel="noopener">Video bản đã sửa</a>`
+      : `<button class="btn" data-res="viz_export" ${dis}>Vẽ video bản đã sửa</button>`);
+  }
+  if (r.gt_viz && !hideForMe(r) && !r.an_chat_luong) {
+    a.push(r.viz_gt
+      ? `<a href="/files/${esc(r.clip_id)}/viz_gt.mp4" target="_blank" rel="noopener">Video GT (đáp án)</a>`
+      : `<button class="btn" data-res="viz_gt" ${dis}>Vẽ video GT</button>`);
+  }
+  return `<div class="links">${a.join("")}</div>`;
+}
+
+function sessionCell(r) {
+  const who = `<div class="who-cond">${esc(r.clip_id)} · ${esc(COND[r.dieu_kien] || r.dieu_kien)} · ${esc(r.nguoi)}</div>`;
+  const sub = r.dang_bam_gio ? "đang bấm giờ" : r.export ? esc(r.export) : "chưa có bản kéo về";
+  return `${who}<div class="sub-line">${sub}</div>`;
+}
+
+const editsDetail = (e) => {
+  const L = { kf_added: "thêm keyframe", kf_changed: "sửa keyframe", kf_removed: "bỏ keyframe", tracks_added: "thêm track", tracks_deleted: "xoá track", id_merges: "nối ID", id_splits: "tách ID", label_changes: "đổi nhãn", tracks_created: "track", keyframes: "keyframe" };
+  return Object.entries(e).filter(([, v]) => v).map(([k, v]) => `${v} ${L[k] || k}`).join(", ");
+};
+
+function renderResults() {
+  const R = S.res;
+  if (!R) return;
+  const n = R.rows.length + R.nhap.length;
+  const off = S.changes && !S.changes.ok ? " Không hỏi được CVAT (đang tắt?) nên chưa biết phiên nào vừa được lưu." : "";
+  $("#res-hint").textContent = n
+    ? `${R.rows.length} phiên đo/luyện tập, ${R.nhap.length} bản nháp tự do, ${R.pairs} cặp gán tay–sửa nháp.${off}`
+    : `Chưa có phiên nào. Đẩy task lên CVAT ở tab Clip, sửa xong thì bấm Cập nhật ở đây.${off}`;
+  $("#auto-sync").checked = S.autoSync;
+  const checks = R.checks.length
+    ? `<div class="checks-box"><strong>Tiêu chí (trung vị ${R.pairs} cặp)</strong>${R.checks.map((c) => `<span class="${c.ok ? "ok" : "no"}">${esc(c.name)}</span>`).join("")}${R.report_html ? `<a href="/report" target="_blank" rel="noopener">Mở báo cáo ↗</a>` : ""}</div>`
+    : `<div class="checks-box"><span class="hidden-q">Tiêu chí của báo cáo hiện khi có ít nhất một cặp gán tay và sửa nháp trên cùng clip đã ghi timesheet.</span>${R.report_html ? `<a href="/report" target="_blank" rel="noopener">Mở báo cáo ↗</a>` : ""}</div>`;
+  const problems = R.timesheet_problems.length ? `<div class="problems"><strong>Cần kiểm lại timesheet</strong><ul>${R.timesheet_problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : "";
+  $("#res-checks").innerHTML = checks + problems;
+  $("#res-rows").innerHTML = R.rows.length
+    ? R.rows.map((r) => `<tr data-key="${esc(r.key)}">
+        <td>${sessionCell(r)}</td>
+        <td class="num"><span class="big">${r.minutes == null ? "—" : esc(fmtMin(r.minutes))}</span>${r.xong === false ? `<div class="sub-line down">chưa xong</div>` : ""}</td>
+        <td class="num"><span class="big" title="${esc(editsDetail(r.edits))}">${r.edits_total == null ? "—" : num(r.edits_total, 0)}</span></td>
+        <td class="num">${r.kf_kept_ratio == null ? "—" : pct(r.kf_kept_ratio)}</td>
+        <td>${qualityCell(r)}</td>
+        <td>${compareCell(r)}</td>
+        <td>${cvatCell(r)}</td>
+        <td>${actionsCell(r)}</td></tr>`).join("")
+    : `<tr><td colspan="8" class="empty">Chưa có phiên nào.</td></tr>`;
+  $("#res-nhap").innerHTML = R.nhap.length
+    ? R.nhap.map((r) => `<tr data-key="${esc(r.key)}">
+        <td>${sessionCell(r)}</td>
+        <td class="num"><span class="big">${r.edits_total == null ? "—" : num(r.edits_total, 0)}</span></td>
+        <td class="num">${r.kf_kept_ratio == null ? "—" : pct(r.kf_kept_ratio)}</td>
+        <td class="sub-line">${esc(editsDetail(r.edits)) || "—"}</td>
+        <td>${qualityCell(r)}${r.co_gt ? compareCell(r) : ""}</td>
+        <td>${cvatCell(r)}</td>
+        <td>${actionsCell(r)}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">Chưa có bản nháp tự do nào.</td></tr>`;
+}
+
+for (const id of ["#res-rows", "#res-nhap"]) {
+  $(id).addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-res], [data-global-res]");
+    if (!btn || btn.disabled) return;
+    if (btn.dataset.globalRes) { run(btn.dataset.globalRes); return; }
+    const [clip, condition, person] = btn.closest("tr").dataset.key.split("|");
+    const act = btn.dataset.res;
+    if (act === "viz_gt") run("viz_gt", { clip });
+    else run(act, { clip, condition, person });
+  });
+}
+$("#auto-sync").addEventListener("change", (ev) => {
+  S.autoSync = ev.target.checked;
+  store.set("ta.autoSync", S.autoSync ? "1" : "0");
+  toast(S.autoSync ? "Bật tự cập nhật: phiên nào lưu trên CVAT và đứng yên 1 phút sẽ được kéo về và chấm lại." : "Tắt tự cập nhật.");
+  if (S.autoSync) pollChanges();
+});
+$("#res-check").addEventListener("click", () => pollChanges().then(() => toast(S.changes.ok ? "Đã hỏi CVAT." : `Không hỏi được CVAT: ${S.changes.error || ""}`, S.changes.ok ? "" : "err")));
+
 // ------------------------------------------------------------------ nạp dữ liệu
 async function loadOverview() {
   try {
@@ -746,7 +955,7 @@ for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("c
 // Link dạng …/#timer hoặc …/#clips mở đúng màn hình, kể cả khi trang đang mở sẵn.
 window.addEventListener("hashchange", () => {
   const h = location.hash.slice(1);
-  if ((h === "clips" || h === "timer") && h !== S.tab) setTab(h);
+  if (TABS.includes(h) && h !== S.tab) setTab(h);
 });
 $("#env").addEventListener("click", (ev) => { if (ev.target.id === "cvat-retry") pingCvat(); });
 
@@ -754,5 +963,8 @@ setTab(S.tab);
 loadOverview().then(() => loadTimer());
 pingCvat();
 setInterval(tick, 500);
-setInterval(() => { if (document.visibilityState === "visible" && !S.jobPoll) loadOverview(); }, 5000);
+setInterval(() => { if (document.visibilityState === "visible" && !S.jobPoll) { loadOverview(); if (S.tab === "results") loadResults(); } }, 5000);
+// Hỏi CVAT mỗi 30 giây (kể cả khi không mở tab Kết quả) để hiện số phiên có thay đổi mới và tự cập nhật nếu bật.
+pollChanges();
+setInterval(() => { if (document.visibilityState === "visible") pollChanges(); }, 30000);
 setInterval(() => { if (document.visibilityState === "visible") loadTimer(); }, 30000);

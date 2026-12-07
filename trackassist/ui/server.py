@@ -19,11 +19,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..cli import USER_CLIP, _p, clip_dir, next_user_clip
+from ..cli import USER_CLIP, _p, clip_dir, export_path, next_user_clip, report_dir
 from ..config import ROOT
 from ..eval.timesheet import CONDITIONS, read_timesheet
 from ..io.media import VIDEO_EXT
 from .jobs import JobRunner
+from .results import cvat_changes, gt_viz_allowed, list_tasks, results
 from .status import OPENABLE, clip_status, overview
 from .timer import CLIP_RE, PERSON_RE, SessionTimer, TimerError
 
@@ -32,6 +33,7 @@ VIZ_STAGES = ("raw", "cleaned", "pre")
 UPLOAD_EXT = VIDEO_EXT | {".zip"}
 UPLOAD_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 MAX_UPLOAD = 4 * 1024**3
+VIZ_FILE = re.compile(r"^viz_[A-Za-z0-9_]+\.mp4$")
 
 
 class RunRequest(BaseModel):
@@ -94,7 +96,11 @@ def _commands(req: RunRequest, cfg: dict) -> tuple[str, list[list[str]]]:
         return f"Vẽ video {stage} {clip}", [["viz", clip, "--stage", stage]]
     if a == "eval_machine":
         return f"Đo các bước của tool trên {clip}", [["eval", "--machine", "--clip", clip]]
-    if a in ("cvat_push", "cvat_pull"):
+    if a == "viz_gt":
+        if not gt_viz_allowed(cfg, clip):
+            raise _bad(f"{clip}: chưa được xem GT (cần gt.json và mọi phiên trên clip đã ghi xong).")
+        return f"Vẽ video GT {clip}", [["viz", clip, "--stage", "gt", "--allow-gt"]]
+    if a in ("cvat_push", "cvat_pull", "sync", "viz_export"):
         cond, person = (req.condition or "").strip(), (req.person or "").strip()
         if cond not in CONDITIONS | {"nhap"}:
             raise _bad("Chọn điều kiện của phiên.")
@@ -102,6 +108,17 @@ def _commands(req: RunRequest, cfg: dict) -> tuple[str, list[list[str]]]:
             raise _bad(f"{clip} là clip đo: không đẩy dạng bản nháp tự do.")
         if not PERSON_RE.match(person):
             raise _bad("Chọn người làm phiên.")
+        exp = export_path(cfg, clip, cond, person)
+        if a == "sync":
+            # Kéo bản mới nhất về (bản cũ vào _history/) rồi chấm lại đúng file đó.
+            return f"Cập nhật từ CVAT: {clip} {cond} {person}", [
+                ["cvat", "pull", "--clip", clip, "--condition", cond, "--person", person],
+                ["eval", "--export", str(exp)],
+            ]
+        if a == "viz_export":
+            if not exp.is_file():
+                raise _bad(f"Chưa có {exp.name}: bấm Cập nhật để kéo bản đã sửa về trước.")
+            return f"Vẽ video bản đã sửa {clip} {cond} {person}", [["viz", clip, "--stage", str(exp)]]
         verb = "push" if a == "cvat_push" else "pull"
         title = f"{'Đẩy' if verb == 'push' else 'Kéo về'} {clip} {cond} {person}"
         return title, [["cvat", verb, "--clip", clip, "--condition", cond, "--person", person]]
@@ -136,9 +153,9 @@ def _add_commands(req: AddClip, cid: str, path: Path) -> tuple[str, list[list[st
     return title, cmds
 
 
-def create_app(cfg: dict, config_path: str | None = None) -> FastAPI:
+def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | None = None) -> FastAPI:
     app = FastAPI(title="trackassist", docs_url=None, redoc_url=None)
-    runner = JobRunner(ROOT, config_path)
+    runner = runner or JobRunner(ROOT, config_path)
 
     @app.middleware("http")
     async def revalidate_static(request, call_next):
@@ -270,9 +287,21 @@ def create_app(cfg: dict, config_path: str | None = None) -> FastAPI:
     def timer_resume():
         return _timer_call(timer.resume)
 
+    def _start_sync(clip: str, cond: str, person: str) -> dict:
+        """Kéo bản mới nhất của một phiên về và chấm lại. Trả về việc đã chạy, hoặc lý do bỏ qua."""
+        if not any(t["clip_id"] == clip and t["condition"] == cond and t["person"] == person for t in list_tasks(cfg)):
+            return {"skipped": f"Chưa có task CVAT của {clip} {cond} {person} (chưa đẩy từ tool này)."}
+        title, cmds = _commands(RunRequest(action="sync", clip=clip, condition=cond, person=person), cfg)
+        try:
+            return {"job": runner.start(title, cmds, clip).to_dict(tail=0)}
+        except RuntimeError as exc:
+            return {"skipped": f"{exc} Bấm Cập nhật ở tab Kết quả sau."}
+
     @app.post("/api/timer/stop")
     def timer_stop(body: TimerStop):
-        return _timer_call(timer.stop, body.xong, body.ghi_chu)
+        row = _timer_call(timer.stop, body.xong, body.ghi_chu)
+        # Kết thúc phiên = thời điểm tự nhiên để kéo bản đã sửa về và chấm luôn.
+        return {**row, "sync": _start_sync(row["clip_id"], row["dieu_kien"], row["nguoi"])}
 
     @app.post("/api/timer/cancel")
     def timer_cancel():
@@ -291,12 +320,39 @@ def create_app(cfg: dict, config_path: str | None = None) -> FastAPI:
             r["phut_lam"] = minutes.get((r["clip_id"].strip(), r["nguoi"].strip(), r["dieu_kien"].strip()))
         return {"rows": rows[::-1], "problems": problems}
 
+    # ------------------------------------------------------------ kết quả, đồng bộ CVAT
+
+    @app.get("/api/results")
+    def get_results():
+        return results(cfg, cfg["targets"], timer.state())
+
+    @app.get("/api/cvat/changes")
+    def get_cvat_changes():
+        from ..cvat import client
+
+        if not list_tasks(cfg):
+            return {"ok": True, "tasks": []}
+        try:
+            updates = client.job_updates()
+        except Exception as exc:  # CVAT tắt, sai mật khẩu…: giao diện chỉ báo, không lỗi
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200], "tasks": []}
+        return {"ok": True, "tasks": cvat_changes(cfg, updates, timer.state())}
+
+    @app.get("/report")
+    def open_report():
+        path = report_dir(cfg) / "results.html"
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Chưa có báo cáo: bấm Lập báo cáo trước.")
+        return FileResponse(path, media_type="text/html")
+
     # ------------------------------------------------------------ file và trang
 
     @app.get("/files/{clip}/{name}")
     def open_file(clip: str, name: str):
-        if not CLIP_RE.match(clip) or name not in OPENABLE:
+        if not CLIP_RE.match(clip) or not (name in OPENABLE or VIZ_FILE.match(name)):
             raise HTTPException(status_code=404)
+        if name == "viz_gt.mp4" and not gt_viz_allowed(cfg, clip):
+            raise HTTPException(status_code=403, detail=f"{clip}: chưa được xem GT.")
         path = clip_dir(cfg, clip) / name
         if not path.is_file():
             raise HTTPException(status_code=404, detail=f"Chưa có {name} cho {clip}.")

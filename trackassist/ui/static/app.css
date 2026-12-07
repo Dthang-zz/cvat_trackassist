@@ -245,3 +245,28 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   .seg.running { animation: none; }
 }
+
+/* ------------------------------------------------------------------ kết quả */
+.tab-sync { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--stale); color: #fff; font: 600 11.5px/18px var(--f-num); text-align: center; }
+.sync-toggle { align-self: center; font-size: 13px; }
+table.res td { padding: 10px 12px; }
+.res .who-cond { font: 600 15px/1.2 var(--f-num); }
+.res .sub-line { color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.4; }
+.res .big { font: 600 16px/1.2 var(--f-num); font-variant-numeric: tabular-nums; }
+.qual { display: grid; grid-template-columns: auto auto; gap: 1px 10px; font-size: 12.5px; white-space: nowrap; }
+.qual dt { color: var(--muted); }
+.qual dd { margin: 0; font: 600 13px var(--f-num); font-variant-numeric: tabular-nums; }
+.cmp { display: grid; gap: 2px; font-size: 12.5px; white-space: nowrap; }
+.up { color: var(--done); font-weight: 600; }
+.down { color: var(--err); font-weight: 600; }
+.sync { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+.sync::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--rule); }
+.sync.moi_nhat::before { background: var(--done); }
+.sync.co_thay_doi::before, .sync.chua_keo::before { background: var(--stale); }
+.sync.khong_thay::before { background: var(--err); }
+.sync.co_thay_doi, .sync.chua_keo { color: var(--stale); font-weight: 600; }
+.hidden-q { color: var(--muted); font-size: 12.5px; font-style: italic; }
+.checks-box { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; font-size: 13px; }
+.checks-box .ok::before { content: "✓ "; color: var(--done); font-weight: 700; }
+.checks-box .no::before { content: "✗ "; color: var(--err); font-weight: 700; }
+.checks-box strong { font-family: var(--f-num); }

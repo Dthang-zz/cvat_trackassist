@@ -170,6 +170,8 @@ trackassist --config configs/luyen_tap.yaml cvat pull --clip P01 --condition pil
 
 ## 6. Chấm điểm và báo cáo
 
+> **Trên giao diện web:** bấm **Kết thúc phiên** là tool tự kéo bản đã sửa về và chấm; kết quả hiện ở tab **Kết quả**. Sửa thêm trên CVAT sau đó thì tab Kết quả báo "Có thay đổi mới": bấm **Cập nhật** (hoặc bật **Tự cập nhật từ CVAT**). Các lệnh dưới đây là cách làm tương đương ở terminal.
+
 ```powershell
 trackassist --config configs/luyen_tap.yaml eval      # chấm mọi file trong exports_luyen_tap/ → results/luyen_tap/sessions.csv
 trackassist --config configs/luyen_tap.yaml report    # → results/luyen_tap/report/results.md, results.html
@@ -247,5 +249,6 @@ Mở hai video `runs/P01/viz_*.mp4` cạnh nhau: màu theo ID, nét dày là key
 | Kết quả xuất hiện trong `exports/` hoặc `results/` thật | Quên `--config configs/luyen_tap.yaml`. Xoá file `P01_*` ở đó rồi chạy lại đúng lệnh |
 | `DefaultCPUAllocator: not enough memory` khi `track` | Tắt CVAT/Docker và app nặng rồi chạy lại |
 | Track kéo dài tới hết clip dù vật đã đi khỏi | Chưa bật **Outside** ở frame vật biến mất |
+| Sửa thêm trên CVAT nhưng điểm không đổi | Chưa kéo bản mới về: bấm **Cập nhật** ở tab Kết quả (bản cũ được giữ ở `exports_luyen_tap/_history/`) |
 | `eval` báo tên file sai | Tên export phải là `P01_<baseline|pilot>_<người>.zip`; dùng `cvat pull` để tool tự đặt tên |
 | Giao diện không thấy phiên của mình | Chưa chọn "Bạn là", hoặc tên người không có trong `clips/phan_cong_luyen_tap.csv` |
