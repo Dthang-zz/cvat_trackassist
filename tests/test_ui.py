@@ -136,15 +136,16 @@ def test_run_commands_are_whitelisted(tmp_path):
         assert r.status_code == 400, body
 
 
-def test_timer_api_and_plan_warning(tmp_path):
+def test_timer_api_adds_missing_session_to_plan(tmp_path):
     client = TestClient(create_app(_cfg(tmp_path)))
     r = client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "doi_chung"})
-    assert r.status_code == 200 and "warning" in r.json()  # C01 đối chứng không có trong phân công
+    assert r.status_code == 200 and r.json()["plan_added"] and "warning" not in r.json()
+    assert (tmp_path / "phan_cong.csv").read_text(encoding="utf-8").splitlines()[-1] == "C01,doi_chung"
     assert client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "baseline"}).status_code == 400
     assert client.post("/api/timer/stop", json={"xong": False, "ghi_chu": ""}).status_code == 400
     assert client.post("/api/timer/cancel").json()["active"] is False
     r = client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "baseline"})
-    assert r.status_code == 200 and "warning" not in r.json()
+    assert r.status_code == 200 and "warning" not in r.json() and "plan_added" not in r.json()
     assert client.post("/api/timer/stop", json={"xong": True}).status_code == 200
     rows = client.get("/api/timesheet").json()["rows"]
     assert [(x["clip_id"], x["dieu_kien"], x["xong"]) for x in rows] == [("C01", "baseline", "1")]
@@ -284,3 +285,26 @@ def test_upload_photo_folder_keeps_order_and_adds_clip(tmp_path):
     assert client.post("/api/clips/add", json={"upload": ".."}).status_code == 400
     empty = client.post("/api/upload/folder", params={"name": "rong"}).json()["upload"]
     assert client.post("/api/clips/add", json={"upload": empty}).status_code == 400
+
+
+def test_plan_add_and_remove_sessions(tmp_path):
+    cfg = _cfg(tmp_path)
+    plan = tmp_path / "phan_cong.csv"
+    plan.write_text("clip_id,dieu_kien,nguoi\nC01,baseline,TV1\n", encoding="utf-8")  # file cũ còn cột nguoi
+    (tmp_path / "runs" / "U02" / "images").mkdir(parents=True)  # clip tự thêm
+    client = TestClient(create_app(cfg))
+    assert client.post("/api/plan", json={"clip_id": "u02", "dieu_kien": "pilot"}).status_code == 200
+    assert client.post("/api/plan", json={"clip_id": "U02", "dieu_kien": "pilot"}).status_code == 400  # đã có
+    assert client.post("/api/plan", json={"clip_id": "C09", "dieu_kien": "pilot"}).status_code == 400  # không có clip
+    assert client.post("/api/plan", json={"clip_id": "U02", "dieu_kien": "sai"}).status_code == 400
+    assert plan.read_text(encoding="utf-8").splitlines() == ["clip_id,dieu_kien,nguoi", "C01,baseline,TV1", "U02,pilot,"]
+    ov = client.get("/api/overview").json()
+    assert {"clip_id": "U02", "dieu_kien": "pilot"} in ov["plan"]
+    assert next(c for c in ov["clips"] if c["clip_id"] == "U02")["plan"] == [{"dieu_kien": "pilot"}]
+    # Phiên đã bấm giờ xong thì không bỏ được; phiên chưa làm thì bỏ được.
+    client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "baseline"})
+    assert client.post("/api/plan/remove", json={"clip_id": "C01", "dieu_kien": "baseline"}).status_code == 400  # đang bấm giờ
+    client.post("/api/timer/cancel")
+    assert client.post("/api/plan/remove", json={"clip_id": "U02", "dieu_kien": "pilot"}).status_code == 200
+    assert client.post("/api/plan/remove", json={"clip_id": "U02", "dieu_kien": "pilot"}).status_code == 400
+    assert plan.read_text(encoding="utf-8").splitlines() == ["clip_id,dieu_kien,nguoi", "C01,baseline,TV1"]

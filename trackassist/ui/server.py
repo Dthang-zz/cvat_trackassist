@@ -24,6 +24,7 @@ from ..config import ROOT
 from ..eval.timesheet import CONDITIONS, read_timesheet
 from ..io.media import IMAGE_EXT, MAX_IMAGE_BYTES, VIDEO_EXT
 from .jobs import JobRunner
+from .plan import PlanError, add_session, remove_session
 from .results import cvat_changes, gt_viz_allowed, list_tasks, results
 from .status import MEASURED_PREFIX, OPENABLE, _read_csv, clip_status, overview
 from .timer import CLIP_RE, SessionTimer, TimerError
@@ -55,6 +56,11 @@ class AddClip(BaseModel):
 
 
 class TimerStart(BaseModel):
+    clip_id: str
+    dieu_kien: str
+
+
+class PlanItem(BaseModel):
     clip_id: str
     dieu_kien: str
 
@@ -309,12 +315,54 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
     def timer_state():
         return timer.state()
 
+    # ---------------------------------------------------------------- bảng phân công (tạo/bỏ phiên)
+
+    def _plan_path() -> Path:
+        if "phan_cong" not in cfg["paths"]:
+            raise _bad("Cấu hình không có paths.phan_cong: không lưu được phiên.")
+        return _p(cfg, "phan_cong")
+
+    def _check_session(clip: str, cond: str) -> tuple[str, str]:
+        clip, cond = clip.strip().upper(), cond.strip()
+        if cond not in CONDITIONS:
+            raise _bad(f"Điều kiện phải là một trong {', '.join(sorted(CONDITIONS))}.")
+        # Chỉ clip đang hiện trên giao diện (clip đo C/K ngoài cấu hình đang dùng thì không).
+        if clip not in {c["clip_id"] for c in overview(cfg)["clips"]}:
+            raise _bad(f"Không có clip {clip} trong cấu hình đang dùng.")
+        return clip, cond
+
+    @app.post("/api/plan")
+    def plan_add(item: PlanItem):
+        clip, cond = _check_session(item.clip_id, item.dieu_kien)
+        if not add_session(_plan_path(), clip, cond):
+            raise _bad(f"Đã có phiên {clip} {cond}.")
+        return {"clip_id": clip, "dieu_kien": cond}
+
+    @app.post("/api/plan/remove")
+    def plan_remove(item: PlanItem):
+        clip, cond = item.clip_id.strip().upper(), item.dieu_kien.strip()
+        st = timer.state()
+        if st.get("active") and (st["clip_id"], st["dieu_kien"]) == (clip, cond):
+            raise _bad("Phiên này đang bấm giờ.")
+        ts = _p(cfg, "timesheet")
+        if ts.is_file() and any((s.clip_id, s.dieu_kien) == (clip, cond) for s in read_timesheet(ts)[0]):
+            raise _bad(f"{clip} {cond} đã có dòng timesheet: không bỏ được (sửa tay file nếu cần).")
+        try:
+            remove_session(_plan_path(), clip, cond)
+        except PlanError as exc:
+            raise _bad(str(exc)) from exc
+        return {"removed": [clip, cond]}
+
     @app.post("/api/timer/start")
     def timer_start(body: TimerStart):
+        known = {c["clip_id"] for c in overview(cfg)["clips"]}
         st = _timer_call(timer.start, body.clip_id, body.dieu_kien)
-        plan = {(r["clip_id"], r["dieu_kien"]) for r in overview(cfg)["plan"]}
-        if plan and (st["clip_id"], st["dieu_kien"]) not in plan:
-            st["warning"] = "Phiên này không có trong bảng phân công (clips/phan_cong.csv). Kiểm lại clip và điều kiện."
+        # Phiên chưa có trong bảng phân công: tự thêm vào để hiện ở tab Clip và tab Kết quả.
+        if "phan_cong" in cfg["paths"] and st["clip_id"] in known:
+            if add_session(_p(cfg, "phan_cong"), st["clip_id"], st["dieu_kien"]):
+                st["plan_added"] = True
+        elif st["clip_id"] not in known:
+            st["warning"] = f"Không thấy clip {st['clip_id']} trên giao diện. Kiểm lại mã clip."
         return st
 
     @app.post("/api/timer/pause")

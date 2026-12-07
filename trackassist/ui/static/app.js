@@ -33,6 +33,7 @@ const S = {
   job: null,
   jobPoll: null,
   cvatOpen: new Set(),
+  planOpen: null, // clip đang mở ô "Tạo phiên"
   timer: null,
   timerAt: 0,
   finishing: false,
@@ -121,7 +122,6 @@ async function pingCvat() {
 
 // ------------------------------------------------------------------ bảng clip
 function sessionChips(c) {
-  if (c.user) return `<span class="clip-meta">Dữ liệu tự thêm, không dùng cho phiên đo</span>`;
   const seen = new Set();
   const items = [];
   const add = (cond) => {
@@ -136,7 +136,26 @@ function sessionChips(c) {
   c.sessions.forEach((s) => add(s.dieu_kien));
   c.exports.forEach((e) => add(e.dieu_kien));
   items.sort((a, b) => COND_ORDER.indexOf(a.cond) - COND_ORDER.indexOf(b.cond));
-  return items.length ? `<div class="chips">${items.map((i) => i.html).join("")}</div>` : `<span class="clip-meta">Không có phiên</span>`;
+  const list = items.length ? `<div class="chips">${items.map((i) => i.html).join("")}</div>` : `<span class="clip-meta">Chưa có phiên</span>`;
+  return list + planEditor(c);
+}
+
+// Ô "Tạo phiên": thêm một phiên (clip + điều kiện) vào bảng phân công để nó hiện ở màn Bấm giờ.
+function planEditor(c) {
+  const planned = new Set(c.plan.map((p) => p.dieu_kien));
+  const free = COND_ORDER.filter((k) => !planned.has(k));
+  if (S.planOpen !== c.clip_id) {
+    return free.length ? `<button type="button" class="btn quiet plan-add" data-act="plan-open">+ Tạo phiên</button>` : "";
+  }
+  const logged = new Set([...c.sessions.map((s) => s.dieu_kien)]);
+  const removable = c.plan.filter((p) => !logged.has(p.dieu_kien));
+  return `<div class="plan-edit">
+    ${free.length ? `<label class="field">Phiên mới<select data-role="plan-cond">${free.map((k) => `<option value="${k}">${COND[k]}</option>`).join("")}</select></label>
+    <button type="button" class="btn primary" data-act="plan-add">Tạo phiên</button>` : ""}
+    <button type="button" class="btn quiet" data-act="plan-close">Đóng</button>
+    ${removable.length ? `<p class="note">Bỏ phiên chưa làm: ${removable.map((p) => `<button type="button" class="linkish" data-act="plan-remove" data-cond="${p.dieu_kien}">${COND[p.dieu_kien]} ×</button>`).join(" ")}</p>` : ""}
+    ${c.user ? `<p class="note">Clip tự thêm không có GT: phiên chỉ đo thời gian và số thao tác, không có MOTA.</p>` : ""}
+  </div>`;
 }
 
 function clipMeta(c) {
@@ -198,8 +217,8 @@ function clipRow(c, job) {
 function cvatRow(c, dis) {
   const p = c.plan.find((x) => !c.sessions.some((s) => s.dieu_kien === x.dieu_kien)) || c.plan[0];
   const sel = S.cvatSel[c.clip_id] || {};
-  const conds = c.user ? ["nhap"] : c.clip_id[0] === "S" || c.clip_id[0] === "T" ? [...COND_ORDER, "nhap"] : COND_ORDER;
-  const cond = conds.includes(sel.cond) ? sel.cond : c.user ? "nhap" : p ? p.dieu_kien : "pilot";
+  const conds = /^[CK]/.test(c.clip_id) ? COND_ORDER : [...COND_ORDER, "nhap"];
+  const cond = conds.includes(sel.cond) ? sel.cond : p ? p.dieu_kien : c.user ? "nhap" : "pilot";
   const hasPre = c.steps.find((s) => s.key === "refine").state !== "missing";
   const hasImages = c.steps.find((s) => s.key === "prepare").state !== "missing";
   return `<tr class="sub" data-clip="${c.clip_id}"><td colspan="5">
@@ -262,6 +281,18 @@ $("#clip-rows").addEventListener("click", (ev) => {
     run("viz", { clip, stage: btn.dataset.stage });
   } else if (act === "result") {
     openResult(clip, btn.dataset.clipOnly ? null : btn.dataset.key);
+  } else if (act === "plan-open" || act === "plan-close") {
+    S.planOpen = act === "plan-open" ? clip : null;
+    renderClips();
+  } else if (act === "plan-add" || act === "plan-remove") {
+    const cond = act === "plan-add" ? $("[data-role=plan-cond]", btn.closest("td")).value : btn.dataset.cond;
+    if (act === "plan-remove" && !confirm(`Bỏ phiên ${clip} ${COND[cond]} khỏi bảng phân công?`)) return;
+    api(act === "plan-add" ? "/api/plan" : "/api/plan/remove", { clip_id: clip, dieu_kien: cond }).then(async () => {
+      toast(act === "plan-add" ? `Đã tạo phiên ${clip} ${COND[cond]}. Phiên này đã có ở màn Bấm giờ.` : `Đã bỏ phiên ${clip} ${COND[cond]}.`);
+      S.planOpen = null;
+      await loadOverview();
+      if (!(S.timer && S.timer.active)) renderTimerForm();
+    }, (e) => toast(e.message, "err"));
   } else if (act === "cvat") {
     if (S.cvatOpen.has(clip)) S.cvatOpen.delete(clip); else S.cvatOpen.add(clip);
     renderClips();
@@ -625,6 +656,7 @@ async function timerAction(path, body) {
     S.timerAt = performance.now();
     renderTimer();
     if (res.warning) toast(res.warning, "err");
+    if (res.plan_added) { toast(`Đã tạo phiên ${res.clip_id} ${COND[res.dieu_kien]} và bắt đầu bấm giờ.`); loadOverview(); }
   } catch (e) {
     toast(e.message, "err");
   }
@@ -640,17 +672,17 @@ function planSessions() {
 function renderTimerForm() {
   const left = freshBox("#timer-left");
   const mine = planSessions();
-  const clipIds = new Set([...(S.ov ? S.ov.clips.map((c) => c.clip_id) : []), ...(S.ov ? S.ov.plan.map((p) => p.clip_id) : [])]);
+  const clips = S.ov ? S.ov.clips : [];
+  const clipLabel = (c) => c.source && c.source.name ? `${c.clip_id} · ${c.source.name}` : c.meta && c.meta.video_id ? `${c.clip_id} · ${c.meta.video_id}` : c.clip_id;
   const chips = mine.length
       ? `<div class="mine">${mine.map((p) => `<button type="button" data-clip="${esc(p.clip_id)}" data-cond="${esc(p.dieu_kien)}" class="${p.done ? "done" : ""}" aria-pressed="${S.pick.clip === p.clip_id && S.pick.cond === p.dieu_kien}" title="${p.done ? `đã ghi ${esc(fmtMin(p.done.minutes))}` : "chưa làm"}">${esc(p.clip_id)} ${esc(COND[p.dieu_kien])}</button>`).join("")}</div>`
-      : `<p class="note">Bảng phân công chưa có phiên nào.</p>`;
+      : `<p class="note">Chưa có phiên nào. Chọn clip và điều kiện bên dưới, hoặc bấm “+ Tạo phiên” ở tab Clip.</p>`;
   left.innerHTML = `
     <h2>Phiên mới</h2>
-    <p class="note">Các phiên trong bảng phân công. Phiên đã ghi bị gạch.</p>
+    <p class="note">Các phiên đã tạo (bấm để chọn). Phiên đã ghi bị gạch. Chọn clip khác ở bên dưới thì phiên đó được tạo luôn khi bắt đầu bấm giờ.</p>
     ${chips}
     <div class="form-grid">
-      <label class="field">Clip<input id="t-clip" list="t-clips" value="${esc(S.pick.clip)}" placeholder="C01" autocomplete="off" maxlength="3">
-        <datalist id="t-clips">${[...clipIds].sort().map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
+      <label class="field">Clip<select id="t-clip"><option value="">chọn…</option>${clips.map((c) => `<option value="${esc(c.clip_id)}" ${c.clip_id === S.pick.clip ? "selected" : ""}>${esc(clipLabel(c))}</option>`).join("")}</select></label>
       <label class="field">Điều kiện<select id="t-cond"><option value="">chọn…</option>${COND_ORDER.map((k) => `<option value="${k}" ${k === S.pick.cond ? "selected" : ""}>${COND[k]}</option>`).join("")}</select></label>
     </div>
     <p class="cond-note" id="t-note" ${S.pick.cond ? "" : "hidden"}>${esc(COND_NOTE[S.pick.cond] || "")}</p>
@@ -667,6 +699,7 @@ function renderTimerForm() {
     const note = $("#t-note");
     note.hidden = !S.pick.cond;
     note.textContent = COND_NOTE[S.pick.cond] || "";
+    for (const m of left.querySelectorAll(".mine button")) m.setAttribute("aria-pressed", String(m.dataset.clip === S.pick.clip && m.dataset.cond === S.pick.cond));
     $("#t-start").disabled = !(/^[A-Z]\d{2}$/.test(S.pick.clip) && S.pick.cond && $("#t-ready").checked && $("#t-blind").checked);
   };
   left.addEventListener("input", sync);
