@@ -21,6 +21,7 @@ STEPS = [
     ("refine", "Dọn dẹp", "pre.json"),
     ("qc", "QC", "review.csv"),
 ]
+MEASURED_PREFIX = ("C", "K")
 OPENABLE = ["timeline.html", "viz_pre.mp4", "viz_raw.mp4", "viz_cleaned.mp4", "review.csv"]
 
 _cache: dict[Path, tuple[float, object]] = {}
@@ -134,7 +135,13 @@ def overview(cfg: dict) -> dict:
     ids = [r["clip_id"] for r in clips_rows]
     runs = _p(cfg, "runs")
     if runs.is_dir():
-        ids += sorted(d.name for d in runs.iterdir() if d.is_dir() and CLIP_RE.match(d.name) and d.name not in meta)
+        # Thư mục khác trong runs/ (U.., T.., S..) cũng hiện; clip đo C/K chỉ hiện khi có trong danh sách clip
+        # của cấu hình đang dùng, để cấu hình luyện tập không đụng được tới clip đo.
+        ids += sorted(
+            d.name
+            for d in runs.iterdir()
+            if d.is_dir() and CLIP_RE.match(d.name) and d.name not in meta and not (meta and d.name[:1] in MEASURED_PREFIX)
+        )
 
     exports = []
     exp_dir = _p(cfg, "exports")

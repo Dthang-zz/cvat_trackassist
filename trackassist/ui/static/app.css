@@ -247,6 +247,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 
 /* ------------------------------------------------------------------ kết quả */
+.update-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 20px; background: var(--me); border-bottom: 1px solid var(--clock-fg); font-weight: 600; }
+button.chip { border: 0; cursor: pointer; font: inherit; color: inherit; text-align: left; }
+button.chip:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+.res-filter select { min-width: 90px; }
+tr.focus td { background: var(--me); }
+tr.focus td:first-child { box-shadow: inset 3px 0 0 var(--clock-fg); }
 .tab-sync { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--stale); color: #fff; font: 600 11.5px/18px var(--f-num); text-align: center; }
 .sync-toggle { align-self: center; font-size: 13px; }
 table.res td { padding: 10px 12px; }

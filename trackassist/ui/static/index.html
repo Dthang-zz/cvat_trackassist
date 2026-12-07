@@ -18,6 +18,7 @@
   <label class="who">Bạn là <select id="person"><option value="">chọn…</option></select></label>
 </header>
 <div class="env" id="env" aria-live="polite"></div>
+<div class="update-bar" id="update-bar" hidden role="status">Giao diện vừa được cập nhật. <button class="btn primary" id="update-reload">Tải lại trang</button> <span class="note">(đồng hồ bấm giờ không bị mất)</span></div>
 
 <main>
   <section id="tab-clips" role="tabpanel" aria-labelledby="tab-btn-clips">
@@ -69,6 +70,8 @@
     <div class="toolbar">
       <p class="hint" id="res-hint">Đang đọc kết quả…</p>
       <div class="actions">
+        <label class="field res-filter">Clip<select id="res-clip"><option value="">Tất cả</option></select></label>
+        <label class="auto sync-toggle"><input type="checkbox" id="res-mine"> Chỉ phiên của tôi</label>
         <label class="auto sync-toggle" title="Khi CVAT có bản lưu mới và job đã đứng yên 1 phút, tự kéo về và chấm lại. Không động tới phiên đang bấm giờ."><input type="checkbox" id="auto-sync"> Tự cập nhật từ CVAT</label>
         <button class="btn" id="res-check" title="Hỏi CVAT xem phiên nào vừa được lưu">Kiểm tra CVAT</button>
         <button class="btn" data-global="eval" title="trackassist eval">Chấm lại mọi export</button>

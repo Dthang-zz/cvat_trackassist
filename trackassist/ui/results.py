@@ -71,9 +71,11 @@ def list_tasks(cfg: dict) -> list[dict]:
     out = []
     if not runs.is_dir():
         return out
+    # Như tab Clip: clip đo C/K chỉ tính khi có trong danh sách clip của cấu hình đang dùng.
+    listed = {r["clip_id"].strip() for r in _read_csv(_p(cfg, "clips_csv"))} if "clips_csv" in cfg["paths"] else set()
     for path in sorted(runs.glob("*/cvat_tasks.json")):
         clip = path.parent.name
-        if not CLIP_RE.match(clip):
+        if not CLIP_RE.match(clip) or (listed and clip[:1] in ("C", "K") and clip not in listed):
             continue
         try:
             tasks = json.loads(path.read_text(encoding="utf-8"))
@@ -215,6 +217,8 @@ def _row(cfg: dict, r: dict | None, task: dict | None, sess, key: str, active: s
         "dieu_kien": cond,
         "nguoi": person,
         "co_danh_gia": has_eval,
+        # Phiên mới chỉ có trong bảng phân công: chưa đẩy task, chưa bấm giờ, chưa có bản kéo về.
+        "chua_lam": not has_eval and task is None and sess is None,
         "co_gt": has_gt,
         "minutes": sess.minutes if sess else None,
         "xong": sess.xong if sess else None,
@@ -252,7 +256,8 @@ def results(cfg: dict, targets: dict, timer_state: dict | None = None) -> dict:
     plan = _plan(cfg)
     active = _timer_key(timer_state)
 
-    keys_main = set(main) | set(times) | {k for k, t in tasks.items() if t["condition"] != "nhap"}
+    planned = {_key(r["clip_id"].strip(), r["dieu_kien"].strip(), r["nguoi"].strip()) for r in plan}
+    keys_main = set(main) | set(times) | planned | {k for k, t in tasks.items() if t["condition"] != "nhap"}
     keys_nhap = set(nhap) | {k for k, t in tasks.items() if t["condition"] == "nhap"}
     clips = {k.split("|")[0] for k in keys_main | keys_nhap}
     gt_ok = {c: gt_viz_allowed(cfg, c, plan, times) for c in clips}

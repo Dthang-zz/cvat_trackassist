@@ -215,12 +215,15 @@ def test_results_lists_pushed_tasks_and_stale_evaluations(tmp_path):
     _task_file(tmp_path, "C01", {"N1-02A_C01_pilot_TV2": {"task_id": 9, "url": "http://x/tasks/9/jobs/9", "condition": "pilot", "person": "TV2"}})
     _task_file(tmp_path, "U01", {"N1-02A_U01_nhap_TV1": {"task_id": 8, "condition": "nhap", "person": "TV1"}})
     res = results(cfg, TARGETS)
-    (row,) = res["rows"]
-    assert row["key"] == "C01|pilot|TV2" and not row["co_danh_gia"] and row["task"]["url"].endswith("/9")
+    rows = {r["key"]: r for r in res["rows"]}
+    assert set(rows) == {"C01|baseline|TV1", "C01|pilot|TV2"}  # phiên trong phân công cũng có dòng
+    assert rows["C01|baseline|TV1"]["chua_lam"]
+    row = rows["C01|pilot|TV2"]
+    assert not row["co_danh_gia"] and not row["chua_lam"] and row["task"]["url"].endswith("/9")
     assert [r["key"] for r in res["nhap"]] == ["U01|nhap|TV1"]
     # Kéo về bằng terminal mà chưa chấm: báo cần chấm lại
     _zip(_clip(), tmp_path / "exports" / "C01_pilot_TV2.zip")
-    row = results(cfg, TARGETS)["rows"][0]
+    row = next(r for r in results(cfg, TARGETS)["rows"] if r["key"] == "C01|pilot|TV2")
     assert row["export"] == "C01_pilot_TV2.zip" and row["can_cham_lai"]
 
 
@@ -287,6 +290,26 @@ def test_api_sync_commands_gt_gate_and_timer_stop_triggers_sync(tmp_path):
 
     res = client.get("/api/results").json()
     # Phiên 0 phút bị timesheet coi là lỗi (hiện ở mục cần kiểm lại); phiên có task CVAT vẫn có dòng.
-    assert {r["key"] for r in res["rows"]} == {"C01|pilot|TV2"}
+    assert {r["key"] for r in res["rows"]} == {"C01|baseline|TV1", "C01|pilot|TV2"}
     assert len(res["timesheet_problems"]) == 2
     assert client.get("/report").status_code == 404
+
+
+def test_practice_config_hides_and_refuses_measured_clips(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from trackassist.ui.server import create_app
+
+    cfg = _cfg(tmp_path)
+    # Cấu hình luyện tập: danh sách clip chỉ có P01, nhưng runs/ vẫn có C01 (clip đo) và U01
+    (tmp_path / "clips.csv").write_text("clip_id,video_id,frame_start,frame_end\nP01,v,0,2\n", encoding="utf-8")
+    for c in ("P01", "U01"):
+        (tmp_path / "runs" / c / "images").mkdir(parents=True)
+    client = TestClient(create_app(cfg, runner=FakeRunner()))
+    ov = client.get("/api/overview").json()
+    assert [c["clip_id"] for c in ov["clips"]] == ["P01", "U01"] and ov["ui_build"]
+    r = client.post("/api/run", json={"action": "cvat_push", "clip": "C01", "condition": "pilot", "person": "TV1"})
+    assert r.status_code == 400 and "clip đo" in r.json()["detail"]
+    r = client.post("/api/run", json={"action": "cvat_push", "clip": "P01", "condition": "pilot", "person": "TV1"})
+    assert r.status_code == 200

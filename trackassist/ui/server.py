@@ -25,7 +25,7 @@ from ..eval.timesheet import CONDITIONS, read_timesheet
 from ..io.media import VIDEO_EXT
 from .jobs import JobRunner
 from .results import cvat_changes, gt_viz_allowed, list_tasks, results
-from .status import OPENABLE, clip_status, overview
+from .status import MEASURED_PREFIX, OPENABLE, _read_csv, clip_status, overview
 from .timer import CLIP_RE, PERSON_RE, SessionTimer, TimerError
 
 STATIC = Path(__file__).parent / "static"
@@ -120,6 +120,13 @@ def _commands(req: RunRequest, cfg: dict) -> tuple[str, list[list[str]]]:
                 raise _bad(f"Chưa có {exp.name}: bấm Cập nhật để kéo bản đã sửa về trước.")
             return f"Vẽ video bản đã sửa {clip} {cond} {person}", [["viz", clip, "--stage", str(exp)]]
         verb = "push" if a == "cvat_push" else "pull"
+        if verb == "push" and clip[:1] in MEASURED_PREFIX:
+            listed = {r["clip_id"] for r in _read_csv(_p(cfg, "clips_csv"))}
+            if listed and clip not in listed:
+                raise _bad(
+                    f"{clip} là clip đo nhưng không có trong {_p(cfg, 'clips_csv').name} của cấu hình đang chạy "
+                    "(vd đang mở giao diện luyện tập). Không đẩy clip đo từ cấu hình này."
+                )
         title = f"{'Đẩy' if verb == 'push' else 'Kéo về'} {clip} {cond} {person}"
         return title, [["cvat", verb, "--clip", clip, "--condition", cond, "--person", person]]
     raise _bad(f"Không có thao tác {a!r}.")
@@ -167,9 +174,14 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
     timesheet = _p(cfg, "timesheet")
     timer = SessionTimer(timesheet.parent / ".timer.json", timesheet)
 
+    def ui_build() -> str:
+        # Đổi khi file giao diện đổi: trang đang mở so với số này để biết cần tải lại.
+        return str(int(max(p.stat().st_mtime for p in STATIC.iterdir() if p.is_file())))
+
     @app.get("/api/overview")
     def get_overview():
         data = overview(cfg)
+        data["ui_build"] = ui_build()
         job = runner.current() or next(iter(runner.recent(1)), None)
         data["job"] = job.to_dict(tail=0) if job else None
         return data
