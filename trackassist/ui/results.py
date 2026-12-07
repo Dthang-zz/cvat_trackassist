@@ -18,6 +18,7 @@ from pathlib import Path
 
 from ..cli import GT_OPEN_PREFIX, _p, clip_dir, export_path, report_dir
 from ..eval.timesheet import read_timesheet
+from ..report.build import is_measured
 from .timer import CLIP_RE
 
 QUALITY = ("mota", "idf1", "num_switches", "num_false_positives", "num_misses", "label_acc", "motp")
@@ -296,7 +297,7 @@ def results(cfg: dict, targets: dict, timer_state: dict | None = None) -> dict:
     rep_rows = []
     for k, r in main.items():
         s = times.get(k)
-        if s is not None and k != active:
+        if s is not None and k != active and is_measured(r["clip_id"]):
             rep_rows.append({**r, "minutes": s.minutes, "xong": s.xong})
     pairs = paired_table(rep_rows)
     summary = summarize(pairs, targets) if pairs else {"checks": []}

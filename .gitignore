@@ -22,3 +22,5 @@ logs/.timer.tmp
 # Luyện tập (configs/luyen_tap.yaml): không lên git
 exports_luyen_tap/
 logs/timesheet_luyen_tap.csv
+# Log chạy máy (track, sweep, giao diện)
+logs/*.log

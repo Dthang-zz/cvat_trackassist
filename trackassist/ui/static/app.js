@@ -143,7 +143,7 @@ function sessionChips(c) {
 // Ô "Tạo phiên": thêm một phiên (clip + điều kiện) vào bảng phân công để nó hiện ở màn Bấm giờ.
 function planEditor(c) {
   const planned = new Set(c.plan.map((p) => p.dieu_kien));
-  const free = COND_ORDER.filter((k) => !planned.has(k));
+  const free = c.conds.filter((k) => !planned.has(k));
   if (S.planOpen !== c.clip_id) {
     return free.length ? `<button type="button" class="btn quiet plan-add" data-act="plan-open">+ Tạo phiên</button>` : "";
   }
@@ -217,7 +217,7 @@ function clipRow(c, job) {
 function cvatRow(c, dis) {
   const p = c.plan.find((x) => !c.sessions.some((s) => s.dieu_kien === x.dieu_kien)) || c.plan[0];
   const sel = S.cvatSel[c.clip_id] || {};
-  const conds = /^[CK]/.test(c.clip_id) ? COND_ORDER : [...COND_ORDER, "nhap"];
+  const conds = /^[CK]/.test(c.clip_id) ? c.conds : [...c.conds, "nhap"];
   const cond = conds.includes(sel.cond) ? sel.cond : p ? p.dieu_kien : c.user ? "nhap" : "pilot";
   const hasPre = c.steps.find((s) => s.key === "refine").state !== "missing";
   const hasImages = c.steps.find((s) => s.key === "prepare").state !== "missing";
@@ -232,9 +232,9 @@ function cvatRow(c, dis) {
 
 function cvatNote(cond, hasPre, hasImages) {
   if (!hasImages) return `<span class="warn">Chưa có ảnh: chạy bước Chuẩn bị trước.</span>`;
-  if (cond === "pilot") return hasPre ? "Tạo task kèm bản nháp pre.xml. Tên task: N1-02A_&lt;clip&gt;_pilot_&lt;người&gt;." : `<span class="warn">Phiên sửa nháp cần pre.xml: chạy Dọn dẹp trước.</span>`;
-  if (cond === "nhap") return hasPre ? "Tạo task kèm bản nháp, tên N1-02A_&lt;clip&gt;_nhap_&lt;người&gt;. Kéo về lưu trong runs/&lt;clip&gt;/, không vào exports/." : `<span class="warn">Cần bản nháp pre.xml: bấm Chạy tiếp trước.</span>`;
-  return "Tạo task trống (không kèm bản nháp). Kéo về sẽ lưu vào exports/&lt;clip&gt;_&lt;điều kiện&gt;_&lt;người&gt;.zip.";
+  if (cond === "pilot") return hasPre ? "Tạo task N1-02A_&lt;clip&gt;_pilot kèm bản nháp pre.xml." : `<span class="warn">Phiên sửa nháp cần pre.xml: chạy Dọn dẹp trước.</span>`;
+  if (cond === "nhap") return hasPre ? "Tạo task N1-02A_&lt;clip&gt;_nhap kèm bản nháp, không bấm giờ. Kéo về lưu trong runs/&lt;clip&gt;/, không vào exports/." : `<span class="warn">Cần bản nháp pre.xml: bấm Chạy tiếp trước.</span>`;
+  return "Tạo task trống N1-02A_&lt;clip&gt;_&lt;điều kiện&gt; (không kèm bản nháp). Kéo về lưu vào exports/&lt;clip&gt;_&lt;điều kiện&gt;.zip.";
 }
 
 function renderClips() {
@@ -251,7 +251,7 @@ function renderClips() {
     ? `${ov.clips.length} clip, ${notDone} clip còn bước chưa chạy. Bấm vào một bước để chạy riêng bước đó.`
     : "clips/clips.csv còn trống, nên bảng chỉ có các clip đã có thư mục trong runs/.";
   const busy = job && job.status === "running";
-  for (const b of document.querySelectorAll("[data-global]")) b.disabled = busy || (b.dataset.global === "stats" && !ov.data_root.ok);
+  for (const b of document.querySelectorAll("[data-global]")) b.disabled = busy;
   if (!$("#add-panel").hidden) syncAdd();
 }
 
@@ -297,8 +297,14 @@ $("#clip-rows").addEventListener("click", (ev) => {
     if (S.cvatOpen.has(clip)) S.cvatOpen.delete(clip); else S.cvatOpen.add(clip);
     renderClips();
   } else if (act === "delete") {
-    if (!confirm(`Xoá ${clip} khỏi máy (ảnh, bản nháp, video)? Task trên CVAT không bị xoá.`)) return;
-    api(`/api/clips/${clip}`, undefined, "DELETE").then(() => { toast(`Đã xoá ${clip}.`); loadOverview(); }, (e) => toast(e.message, "err"));
+    const c = S.ov.clips.find((x) => x.clip_id === clip);
+    const tasks = (c && c.cvat) || [];
+    if (!confirm(`Xoá ${clip} khỏi máy (ảnh, bản nháp, video, file đã tải lên)?`)) return;
+    const withCvat = tasks.length > 0 && confirm(`Xoá luôn ${tasks.length} task của ${clip} trên CVAT (${tasks.map((t) => t.name).join(", ")})?\n\nNên xoá: mã ${clip} sẽ được dùng lại cho lần thêm dữ liệu sau, task cũ cùng tên sẽ làm bước đẩy lên CVAT bị lỗi.`);
+    api(`/api/clips/${clip}?cvat=${withCvat ? 1 : 0}`, undefined, "DELETE").then((r) => {
+      toast(`Đã xoá ${clip}${r.cvat_deleted.length ? ` và ${r.cvat_deleted.length} task trên CVAT` : ""}.`);
+      loadOverview();
+    }, (e) => toast(e.message, "err"));
   } else if (act === "push" || act === "pull") {
     const row = btn.closest("tr");
     const condition = $("[data-role=cond]", row).value;
@@ -574,6 +580,7 @@ function showJob(job) {
   st.className = `job-state ${job.status}`;
   $("#job-title").textContent = job.title;
   $("#job-time").textContent = `${Math.round(job.seconds)} s`;
+  $("#job-close").hidden = job.status === "running";
   if (job.log !== undefined) {
     const pre = $("#job-log");
     const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
@@ -611,6 +618,7 @@ async function pollJob() {
   }
 }
 
+$("#job-close").addEventListener("click", () => { $("#job").hidden = true; });
 $("#job-toggle").addEventListener("click", () => {
   const box = $("#job");
   const collapsed = box.classList.toggle("collapsed");
@@ -666,7 +674,11 @@ function planSessions() {
   if (!S.ov) return [];
   const done = new Map();
   for (const c of S.ov.clips) for (const s of c.sessions) done.set(`${s.clip_id}|${s.dieu_kien}`, s);
-  return S.ov.plan.map((p) => ({ ...p, done: done.get(`${p.clip_id}|${p.dieu_kien}`) }));
+  const conds = new Map(S.ov.clips.map((c) => [c.clip_id, c.conds]));
+  // Bỏ phiên không còn hợp lệ (vd đối chứng trên clip luyện tập) hoặc clip không có trong cấu hình đang chạy.
+  return S.ov.plan
+    .filter((p) => (conds.get(p.clip_id) || []).includes(p.dieu_kien))
+    .map((p) => ({ ...p, done: done.get(`${p.clip_id}|${p.dieu_kien}`) }));
 }
 
 function renderTimerForm() {
@@ -674,8 +686,12 @@ function renderTimerForm() {
   const mine = planSessions();
   const clips = S.ov ? S.ov.clips : [];
   const clipLabel = (c) => c.source && c.source.name ? `${c.clip_id} · ${c.source.name}` : c.meta && c.meta.video_id ? `${c.clip_id} · ${c.meta.video_id}` : c.clip_id;
+  const pickClip = clips.find((c) => c.clip_id === S.pick.clip);
+  const conds = pickClip ? pickClip.conds : COND_ORDER;
+  if (S.pick.cond && !conds.includes(S.pick.cond)) S.pick.cond = "";
+  if (pickClip && conds.length === 1) S.pick.cond = conds[0];
   const chips = mine.length
-      ? `<div class="mine">${mine.map((p) => `<button type="button" data-clip="${esc(p.clip_id)}" data-cond="${esc(p.dieu_kien)}" class="${p.done ? "done" : ""}" aria-pressed="${S.pick.clip === p.clip_id && S.pick.cond === p.dieu_kien}" title="${p.done ? `đã ghi ${esc(fmtMin(p.done.minutes))}` : "chưa làm"}">${esc(p.clip_id)} ${esc(COND[p.dieu_kien])}</button>`).join("")}</div>`
+      ? `<div class="mine">${mine.map((p) => `<button type="button" data-clip="${esc(p.clip_id)}" data-cond="${esc(p.dieu_kien)}" class="${p.done ? "done" : ""}" ${p.done ? "disabled" : ""} aria-pressed="${S.pick.clip === p.clip_id && S.pick.cond === p.dieu_kien}" title="${p.done ? `đã ghi ${esc(fmtMin(p.done.minutes))}` : "chưa làm"}">${esc(p.clip_id)} ${esc(COND[p.dieu_kien])}</button>`).join("")}</div>`
       : `<p class="note">Chưa có phiên nào. Chọn clip và điều kiện bên dưới, hoặc bấm “+ Tạo phiên” ở tab Clip.</p>`;
   left.innerHTML = `
     <h2>Phiên mới</h2>
@@ -683,16 +699,19 @@ function renderTimerForm() {
     ${chips}
     <div class="form-grid">
       <label class="field">Clip<select id="t-clip"><option value="">chọn…</option>${clips.map((c) => `<option value="${esc(c.clip_id)}" ${c.clip_id === S.pick.clip ? "selected" : ""}>${esc(clipLabel(c))}</option>`).join("")}</select></label>
-      <label class="field">Điều kiện<select id="t-cond"><option value="">chọn…</option>${COND_ORDER.map((k) => `<option value="${k}" ${k === S.pick.cond ? "selected" : ""}>${COND[k]}</option>`).join("")}</select></label>
+      <label class="field">Điều kiện<select id="t-cond"><option value="">chọn…</option>${conds.map((k) => `<option value="${k}" ${k === S.pick.cond ? "selected" : ""}>${COND[k]}</option>`).join("")}</select></label>
     </div>
     <p class="cond-note" id="t-note" ${S.pick.cond ? "" : "hidden"}>${esc(COND_NOTE[S.pick.cond] || "")}</p>
+    <div class="t-cvat" id="t-cvat"></div>
     <ul class="checks">
       <li><label><input type="checkbox" id="t-ready" ${S.pick.ready ? "checked" : ""}> Job đã mở trên CVAT và ảnh đã tải xong</label></li>
       <li><label><input type="checkbox" id="t-blind" ${S.pick.blind ? "checked" : ""}> Chưa xem GT hay bản gán khác trên clip này</label></li>
     </ul>
     <button class="btn primary" id="t-start" disabled>Bắt đầu bấm giờ</button>`;
-  const sync = () => {
+  const sync = (ev) => {
+    const clipChanged = ev && ev.target && ev.target.id === "t-clip";
     S.pick.clip = $("#t-clip").value.trim().toUpperCase();
+    if (clipChanged) { S.pick.cond = ""; renderTimerForm(); return; }
     S.pick.cond = $("#t-cond").value;
     S.pick.ready = $("#t-ready").checked;
     S.pick.blind = $("#t-blind").checked;
@@ -700,6 +719,7 @@ function renderTimerForm() {
     note.hidden = !S.pick.cond;
     note.textContent = COND_NOTE[S.pick.cond] || "";
     for (const m of left.querySelectorAll(".mine button")) m.setAttribute("aria-pressed", String(m.dataset.clip === S.pick.clip && m.dataset.cond === S.pick.cond));
+    $("#t-cvat").innerHTML = timerCvatHint(S.pick.clip, S.pick.cond);
     $("#t-start").disabled = !(/^[A-Z]\d{2}$/.test(S.pick.clip) && S.pick.cond && $("#t-ready").checked && $("#t-blind").checked);
   };
   left.addEventListener("input", sync);
@@ -711,7 +731,24 @@ function renderTimerForm() {
     });
   }
   $("#t-start").addEventListener("click", () => timerAction("start", { clip_id: S.pick.clip, dieu_kien: S.pick.cond }));
+  left.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-act=t-push]");
+    if (b && !b.disabled) run("cvat_push", { clip: S.pick.clip, condition: S.pick.cond });
+  });
   sync();
+}
+
+// Task CVAT của phiên đang chọn: link mở job, hoặc nút đẩy task ngay tại đây.
+function timerCvatHint(clip, cond) {
+  const c = S.ov && S.ov.clips.find((x) => x.clip_id === clip);
+  if (!c || !cond) return "";
+  const t = (c.cvat || []).find((x) => x.condition === cond);
+  if (t && t.url) return `<a class="btn" href="${esc(t.url)}" target="_blank" rel="noopener">Mở job CVAT ${esc(t.name)} ↗</a>`;
+  const done = (k) => c.steps.find((s) => s.key === k).state !== "missing";
+  const busy = S.ov.job && S.ov.job.status === "running";
+  const why = !done("prepare") ? "chưa có ảnh: chạy Chuẩn bị ở tab Clip" : cond === "pilot" && !done("refine") ? "chưa có bản nháp: chạy Dọn dẹp ở tab Clip" : "";
+  return `<p class="note">Chưa có task CVAT cho phiên này.${why ? ` <span class="warn">(${why})</span>` : ""}</p>
+    <button class="btn" data-act="t-push" ${why || busy ? "disabled" : ""}>Đẩy task ${esc(COND[cond])} lên CVAT</button>`;
 }
 
 function renderTimerActive() {

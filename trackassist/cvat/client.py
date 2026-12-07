@@ -130,6 +130,24 @@ def pull(name: str, out_zip: Path, host: str | None = None) -> dict:
     return {"path": out_zip, "updated": updated, "previous": old, "task_id": task.id, "job_id": jobs[0].id if jobs else None}
 
 
+def _rest(host: str | None) -> tuple[str, tuple[str, str]]:
+    host = (host or os.environ.get("CVAT_HOST", "http://localhost:8080")).rstrip("/")
+    user, password = os.environ.get("CVAT_USER"), os.environ.get("CVAT_PASSWORD")
+    if not (user and password):
+        raise RuntimeError("Thiếu CVAT_USER/CVAT_PASSWORD trong .env.")
+    return host, (user, password)
+
+
+def delete_task(task_id: int, host: str | None = None, timeout: float = 10.0) -> None:
+    """Xoá một task trên CVAT (dùng khi xoá dữ liệu tự thêm). Task đã không còn thì bỏ qua."""
+    import requests
+
+    host, auth = _rest(host)
+    r = requests.delete(f"{host}/api/tasks/{task_id}", auth=auth, timeout=timeout)
+    if r.status_code not in (204, 404):
+        r.raise_for_status()
+
+
 def job_updates(host: str | None = None, timeout: float = 3.0) -> dict[int, str]:
     """``{task_id: updated_date}`` của job (task một job) trên CVAT, qua REST cho nhanh.
 
@@ -137,10 +155,7 @@ def job_updates(host: str | None = None, timeout: float = 3.0) -> dict[int, str]
     """
     import requests
 
-    host = (host or os.environ.get("CVAT_HOST", "http://localhost:8080")).rstrip("/")
-    user, password = os.environ.get("CVAT_USER"), os.environ.get("CVAT_PASSWORD")
-    if not (user and password):
-        raise RuntimeError("Thiếu CVAT_USER/CVAT_PASSWORD trong .env.")
+    host, (user, password) = _rest(host)
     out: dict[int, str] = {}
     url, params = f"{host}/api/jobs", {"page_size": 500}
     while url:

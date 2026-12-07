@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..cli import EXPORT_NAME, _p, clip_dir
 from ..eval.timesheet import CONDITIONS, read_timesheet
+from .plan import allowed_conditions
 from .timer import CLIP_RE
 
 STEPS = [
@@ -116,6 +117,7 @@ def clip_status(cfg: dict, cid: str, meta: dict | None, plan: list[dict], export
         "meta": meta,
         "source": source,
         "user": cid.startswith("U"),
+        "conds": allowed_conditions(cid),
         "cvat": [
             {"name": k, "url": v.get("url"), "condition": v.get("condition")}
             for k, v in sorted(tasks.items())

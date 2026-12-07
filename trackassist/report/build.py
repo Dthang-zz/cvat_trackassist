@@ -35,13 +35,22 @@ def _f(v):
         return None
 
 
+# Clip tune (T), khói (S) và dữ liệu tự thêm (U) chỉ để thử tool: phiên trên đó không vào báo cáo.
+NOT_MEASURED_PREFIX = ("T", "S", "U")
+
+
+def is_measured(clip_id: str) -> bool:
+    return clip_id[:1] not in NOT_MEASURED_PREFIX
+
+
 def load_sessions(sessions_csv: Path, timesheet_csv: Path | None) -> tuple[list[dict], list[str]]:
     rows = list(csv.DictReader(Path(sessions_csv).open(encoding="utf-8-sig"))) if Path(sessions_csv).is_file() else []
+    rows = [r for r in rows if is_measured(r["clip_id"])]
     problems: list[str] = []
     times = {}
     if timesheet_csv and Path(timesheet_csv).is_file():
         ts, problems = read_timesheet(timesheet_csv)
-        times = {(s.clip_id, s.dieu_kien): s for s in ts}
+        times = {(s.clip_id, s.dieu_kien): s for s in ts if is_measured(s.clip_id)}
     for r in rows:
         s = times.get((r["clip_id"], r["dieu_kien"]))
         r["minutes"] = s.minutes if s else None

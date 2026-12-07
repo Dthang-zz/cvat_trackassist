@@ -30,8 +30,16 @@ def _key(r: dict) -> tuple[str, str]:
     return (r.get("clip_id") or "").strip(), (r.get("dieu_kien") or "").strip()
 
 
-def has_session(path: Path, clip_id: str, dieu_kien: str) -> bool:
-    return any(_key(r) == (clip_id, dieu_kien) for r in _read(path)[1])
+def allowed_conditions(clip_id: str) -> list[str]:
+    """Phiên hợp lệ theo thiết kế thí nghiệm: C00 hiệu chuẩn, C01.. gán tay + sửa nháp, K.. đối chứng.
+
+    Clip khác (luyện tập P, tune T, khói S, tự thêm U) chỉ có gán tay và sửa nháp.
+    """
+    if clip_id == "C00":
+        return ["hieu_chuan"]
+    if clip_id.startswith("K"):
+        return ["doi_chung"]
+    return ["baseline", "pilot"]
 
 
 def add_session(path: Path, clip_id: str, dieu_kien: str) -> bool:
@@ -60,3 +68,24 @@ def remove_session(path: Path, clip_id: str, dieu_kien: str) -> None:
         w.writeheader()
         w.writerows(keep)
     tmp.replace(path)
+
+
+def drop_clip_rows(path: Path, clip_id: str) -> int:
+    """Bỏ mọi dòng của một clip trong file CSV (phân công, timesheet, kết quả). Giữ tiêu đề và BOM sẵn có.
+
+    Dùng khi xoá dữ liệu tự thêm U..: mã clip sẽ được dùng lại, dòng cũ không được dính sang clip mới.
+    """
+    if not path.is_file():
+        return 0
+    bom = path.read_bytes().startswith(b"\xef\xbb\xbf")
+    header, rows = _read(path)
+    keep = [r for r in rows if (r.get("clip_id") or "").strip() != clip_id]
+    if len(keep) == len(rows):
+        return 0
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8-sig" if bom else "utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=header, restval="", extrasaction="ignore", lineterminator="\n")
+        w.writeheader()
+        w.writerows(keep)
+    tmp.replace(path)
+    return len(rows) - len(keep)

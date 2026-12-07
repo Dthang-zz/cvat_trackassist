@@ -8,6 +8,7 @@ và file ``run_*.json`` giống hệt nhau. Chỉ các lệnh trong ``_commands`
 from __future__ import annotations
 
 import csv
+import json
 import os
 import re
 import shutil
@@ -24,7 +25,7 @@ from ..config import ROOT
 from ..eval.timesheet import CONDITIONS, read_timesheet
 from ..io.media import IMAGE_EXT, MAX_IMAGE_BYTES, VIDEO_EXT
 from .jobs import JobRunner
-from .plan import PlanError, add_session, remove_session
+from .plan import PlanError, add_session, allowed_conditions, drop_clip_rows, remove_session
 from .results import cvat_changes, gt_viz_allowed, list_tasks, results
 from .status import MEASURED_PREFIX, OPENABLE, _read_csv, clip_status, overview
 from .timer import CLIP_RE, SessionTimer, TimerError
@@ -98,8 +99,6 @@ def _commands(req: RunRequest, cfg: dict) -> tuple[str, list[list[str]]]:
         if stage not in VIZ_STAGES:
             raise _bad(f"Bước vẽ phải là một trong {', '.join(VIZ_STAGES)}.")
         return f"Vẽ video {stage} {clip}", [["viz", clip, "--stage", stage]]
-    if a == "eval_machine":
-        return f"Đo các bước của tool trên {clip}", [["eval", "--machine", "--clip", clip]]
     if a == "viz_gt":
         if not gt_viz_allowed(cfg, clip):
             raise _bad(f"{clip}: chưa được xem GT (cần gt.json và mọi phiên trên clip đã ghi xong).")
@@ -272,7 +271,7 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
         return {**job.to_dict(), "clip_id": cid}
 
     @app.delete("/api/clips/{clip}")
-    def delete_clip(clip: str):
+    def delete_clip(clip: str, cvat: bool = False):
         if not USER_CLIP.match(clip):
             raise _bad("Chỉ xoá được dữ liệu tự thêm (U01–U99).")
         cur = runner.current()
@@ -281,8 +280,35 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
         out = clip_dir(cfg, clip)
         if not out.is_dir():
             raise HTTPException(status_code=404, detail=f"Không có {clip}.")
+        st = timer.state()
+        if st.get("active") and st["clip_id"] == clip:
+            raise HTTPException(status_code=409, detail=f"Đang bấm giờ một phiên của {clip}. Kết thúc hoặc bỏ phiên đó trước.")
+        removed_tasks, left = [], []
+        if cvat:
+            from ..cvat import client
+
+            tasks = json.loads((out / "cvat_tasks.json").read_text(encoding="utf-8")) if (out / "cvat_tasks.json").is_file() else {}
+            for name, t in tasks.items():
+                try:
+                    client.delete_task(int(t["task_id"]))
+                    removed_tasks.append(name)
+                except Exception as exc:  # CVAT tắt…: vẫn xoá trên máy, báo lại task còn sót
+                    left.append(f"{name} ({type(exc).__name__})")
+            if left:
+                raise _bad("Không xoá được task CVAT: " + ", ".join(left) + ". Bật CVAT rồi thử lại.")
+        src = json.loads((out / "source.json").read_text(encoding="utf-8")) if (out / "source.json").is_file() else {}
         shutil.rmtree(out)
-        return {"deleted": clip}
+        up = src.get("upload")
+        if up and UPLOAD_NAME.match(up) and (uploads / up).exists():
+            shutil.rmtree(uploads / up) if (uploads / up).is_dir() else (uploads / up).unlink()
+        # Mã U.. sẽ được dùng lại: bỏ mọi dấu vết của clip cũ (bản kéo về, dòng kết quả, timesheet, phân công).
+        exp = _p(cfg, "exports")
+        for f in [*exp.glob(f"{clip}_*.zip"), *(exp / "_history").glob(f"{clip}_*.zip")]:
+            f.unlink()
+        res = _p(cfg, "results")
+        for f in [res / "sessions.csv", res / "nhap_sessions.csv", timesheet] + ([_p(cfg, "phan_cong")] if "phan_cong" in cfg["paths"] else []):
+            drop_clip_rows(f, clip)
+        return {"deleted": clip, "cvat_deleted": removed_tasks}
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: int):
@@ -329,7 +355,14 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
         # Chỉ clip đang hiện trên giao diện (clip đo C/K ngoài cấu hình đang dùng thì không).
         if clip not in {c["clip_id"] for c in overview(cfg)["clips"]}:
             raise _bad(f"Không có clip {clip} trong cấu hình đang dùng.")
+        _check_cond(clip, cond)
         return clip, cond
+
+    def _check_cond(clip: str, cond: str) -> None:
+        ok = allowed_conditions(clip)
+        if cond not in ok:
+            names = {"hieu_chuan": "hiệu chuẩn", "baseline": "gán tay", "pilot": "sửa nháp", "doi_chung": "đối chứng"}
+            raise _bad(f"{clip} chỉ có phiên {' / '.join(names[c] for c in ok)} (theo thiết kế thí nghiệm).")
 
     @app.post("/api/plan")
     def plan_add(item: PlanItem):
@@ -356,6 +389,7 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
     @app.post("/api/timer/start")
     def timer_start(body: TimerStart):
         known = {c["clip_id"] for c in overview(cfg)["clips"]}
+        _check_cond(body.clip_id.strip().upper(), body.dieu_kien.strip())
         st = _timer_call(timer.start, body.clip_id, body.dieu_kien)
         # Phiên chưa có trong bảng phân công: tự thêm vào để hiện ở tab Clip và tab Kết quả.
         if "phan_cong" in cfg["paths"] and st["clip_id"] in known:

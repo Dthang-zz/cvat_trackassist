@@ -137,10 +137,15 @@ def test_run_commands_are_whitelisted(tmp_path):
 
 
 def test_timer_api_adds_missing_session_to_plan(tmp_path):
-    client = TestClient(create_app(_cfg(tmp_path)))
+    cfg = _cfg(tmp_path)
+    (tmp_path / "phan_cong.csv").write_text("clip_id,dieu_kien\nC01,baseline\n", encoding="utf-8")
+    client = TestClient(create_app(cfg))
+    # C01 là clip đo: chỉ có gán tay / sửa nháp, không có đối chứng (đối chứng là K..)
     r = client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "doi_chung"})
+    assert r.status_code == 400 and "C01 chỉ có phiên" in r.json()["detail"]
+    r = client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "pilot"})
     assert r.status_code == 200 and r.json()["plan_added"] and "warning" not in r.json()
-    assert (tmp_path / "phan_cong.csv").read_text(encoding="utf-8").splitlines()[-1] == "C01,doi_chung"
+    assert (tmp_path / "phan_cong.csv").read_text(encoding="utf-8").splitlines()[-1] == "C01,pilot"
     assert client.post("/api/timer/start", json={"clip_id": "C01", "dieu_kien": "baseline"}).status_code == 400
     assert client.post("/api/timer/stop", json={"xong": False, "ghi_chu": ""}).status_code == 400
     assert client.post("/api/timer/cancel").json()["active"] is False
@@ -297,6 +302,7 @@ def test_plan_add_and_remove_sessions(tmp_path):
     assert client.post("/api/plan", json={"clip_id": "U02", "dieu_kien": "pilot"}).status_code == 400  # đã có
     assert client.post("/api/plan", json={"clip_id": "C09", "dieu_kien": "pilot"}).status_code == 400  # không có clip
     assert client.post("/api/plan", json={"clip_id": "U02", "dieu_kien": "sai"}).status_code == 400
+    assert client.post("/api/plan", json={"clip_id": "U02", "dieu_kien": "hieu_chuan"}).status_code == 400  # chỉ C00
     assert plan.read_text(encoding="utf-8").splitlines() == ["clip_id,dieu_kien,nguoi", "C01,baseline,TV1", "U02,pilot,"]
     ov = client.get("/api/overview").json()
     assert {"clip_id": "U02", "dieu_kien": "pilot"} in ov["plan"]

@@ -259,6 +259,8 @@ def cmd_import(args, cfg):
     # File tải qua web được lưu thành "<ngày-giờ>_<tên gốc>": chỉ giữ tên gốc để hiển thị.
     shown = re.sub(r"^\d{8}-\d{6}(?:-\d+)?_", "", src.name)
     info.update({"clip_id": cid, "name": args.name or Path(shown).stem, "source": shown, "added": started.isoformat(timespec="seconds")})
+    if "uploads" in cfg["paths"] and src.resolve().parent == _p(cfg, "uploads").resolve():
+        info["upload"] = src.name  # tải lên qua web: xoá clip thì xoá luôn file này
     (out / "source.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{cid}: {info['frames']} ảnh {info['width']}×{info['height']} từ {src.name} → {out / 'images'}")
 
