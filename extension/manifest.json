@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "trackassist cho CVAT",
+  "short_name": "trackassist",
+  "version": "1.0.0",
+  "description": "Bấm giờ phiên gán nhãn và xem chỗ QC của bản nháp ngay trên trang job CVAT. Cần trackassist ui đang chạy.",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["http://127.0.0.1:8765/*"],
+  "background": { "service_worker": "sw.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:8080/*", "http://127.0.0.1:8080/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["panel.css"],
+      "matches": ["http://localhost:8080/*", "http://127.0.0.1:8080/*"]
+    }
+  ],
+  "action": {
+    "default_title": "trackassist",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

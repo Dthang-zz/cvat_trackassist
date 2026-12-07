@@ -59,6 +59,10 @@ trackassist ui            # mở http://127.0.0.1:8765 (chỉ máy mình truy c�
 - **Kết quả:** mỗi phiên một dòng: thời gian (timesheet), số thao tác, tỷ lệ keyframe nháp được giữ nguyên, và nếu clip có GT thì MOTA/IDF1/IDSW/thừa/sót kèm so với bản nháp và với phiên gán tay cùng clip. Có cột **IoU TB** (IoU trung bình của các box đã khớp GT) và khung 5 tiêu chí Đạt/Chưa đạt của báo cáo. Tiêu chí và `trackassist report` chỉ tính clip đo/luyện tập, bỏ qua clip tune/khói/tự thêm (T, S, U). Clip không có GT chỉ đo công sửa; task Bản nháp lưu riêng ở `results/nhap_sessions.csv`. Điểm so với GT bị ẩn khi phiên còn đang bấm giờ hoặc chưa ghi timesheet; ở clip C/K, điểm bị ẩn tới khi mọi phiên trên clip đã xong.
 - **Đồng bộ CVAT:** bấm **Kết thúc phiên** là tool tự kéo bản đã sửa về và chấm. Giao diện hỏi CVAT mỗi 30 giây; phiên vừa được lưu trên CVAT hiện "Có thay đổi mới" và nút **Cập nhật** (kéo về + chấm lại). Bật **Tự cập nhật từ CVAT** để tool tự làm việc này khi job đã đứng yên 1 phút (không động tới phiên đang bấm giờ). Kéo về nhiều lần được: bản trước lưu ở `_history/`.
 
+## Extension trình duyệt (đang thử, chưa dùng cho phiên đo)
+
+Thư mục [`extension/`](extension/) là extension Chrome/Edge: bảng nổi trên trang job CVAT để bấm giờ và xem chỗ QC của bản nháp mà không rời CVAT. Cần `trackassist ui` đang chạy. Cách cài, cách dùng và luật dùng xem [`extension/README.md`](extension/README.md). Tới hết phiên đo cuối (M3, 20/12), extension không chạy trên clip đo C/K (`ui.extension_thu: true` trong `configs/default.yaml`).
+
 ## Lệnh
 
 | Lệnh | Việc | Chủ |
