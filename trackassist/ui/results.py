@@ -16,7 +16,8 @@ import math
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..cli import GT_OPEN_PREFIX, _p, clip_dir, export_path, report_dir
+from ..cli import _p, clip_dir, export_path, report_dir
+from ..config import is_measured_clip
 from ..eval.timesheet import read_timesheet
 from ..report.build import is_measured
 from .timer import CLIP_RE
@@ -172,7 +173,7 @@ def gt_viz_allowed(cfg: dict, clip: str, plan: list[dict] | None = None, times: 
     """Được xem GT của clip chưa: clip tune/khói/luyện tập luôn được; clip khác khi mọi phiên đã ghi xong."""
     if not (clip_dir(cfg, clip) / "gt.json").is_file():
         return False
-    if clip[:1] in GT_OPEN_PREFIX:
+    if not is_measured_clip(clip, cfg):
         return True
     plan = _plan(cfg) if plan is None else plan
     times = _timesheet(cfg)[0] if times is None else times

@@ -25,23 +25,23 @@ def _write(path, rows):
 
 def test_report_ignores_tune_smoke_and_user_clips(tmp_path):
     rows = []
-    for clip, (b, p) in {"C01": (100, 40), "U01": (100, 300), "T01": (100, 300)}.items():
+    for clip, (b, p) in {"C01": (100, 40), "U01": (100, 300), "T05": (100, 300)}.items():
         rows.append({"clip_id": clip, "dieu_kien": "baseline", "edits_total": b, "num_switches": 1, "mota": 0.8, "idf1": 0.8})
         rows.append({"clip_id": clip, "dieu_kien": "pilot", "edits_total": p, "num_switches": 1, "mota": 0.8, "idf1": 0.8})
     _write(tmp_path / "sessions.csv", rows)
     ts = tmp_path / "ts.csv"
     ts.write_text(
         "clip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
-        + "".join(f"{c},baseline,14:00,14:40,0,1,\n{c},pilot,15:00,15:20,0,1,\n" for c in ("C01", "U01", "T01")),
+        + "".join(f"{c},baseline,14:00,14:40,0,1,\n{c},pilot,15:00,15:20,0,1,\n" for c in ("C01", "U01", "T05")),
         encoding="utf-8",
     )
     res = build_report(tmp_path / "sessions.csv", ts, tmp_path, tmp_path / "report", {
         "time_reduction": 0.3, "edit_reduction": 0.5, "quality_drop": 0.02,
     })
-    # Chỉ C01 được ghép cặp; U01/T01 (thao tác tăng gấp 3) không kéo trung vị xuống.
+    # Chỉ C01 được ghép cặp; U01/T05 (thao tác tăng gấp 3) không kéo trung vị xuống.
     assert res["pairs"] == 1 and res["sessions"] == 2
     assert all(ok for _, ok in res["checks"])
-    assert not any("U01" in p or "T01" in p for p in res["problems"])
+    assert not any("U01" in p or "T05" in p for p in res["problems"])
 
 
 def test_allowed_conditions_follow_experiment_design():

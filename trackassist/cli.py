@@ -17,6 +17,7 @@ from statistics import mean
 import yaml
 
 from .config import ROOT, load_config, load_dotenv, set_dotted, write_run_json
+from .config import is_measured_clip
 from .schema import Clip, load_clip, save_clip
 
 # Một phiên = một clip + một điều kiện: exports/<clip>_<dieu_kien>.zip
@@ -187,7 +188,7 @@ def cmd_viz(args, cfg):
 
     out = clip_dir(cfg, args.clip)
     # Thiết kế thí nghiệm: không xem GT của clip hiệu chuẩn/đo/đối chứng trước khi xong phiên.
-    if args.stage == "gt" and args.clip[:1] not in GT_OPEN_PREFIX and not args.allow_gt:
+    if args.stage == "gt" and is_measured_clip(args.clip, cfg) and not args.allow_gt:
         raise SystemExit(
             f"{args.clip} là clip hiệu chuẩn/đo/đối chứng: không xem GT trước khi mọi phiên trên clip này xong. "
             "Đã xong thì thêm --allow-gt."
@@ -285,7 +286,7 @@ def export_path(cfg: dict, clip: str, condition: str) -> Path:
 
 
 def cmd_cvat(args, cfg):
-    if args.condition == "nhap" and args.clip[:1] in ("C", "K"):
+    if args.condition == "nhap" and is_measured_clip(args.clip, cfg):
         raise SystemExit(f"{args.clip} là clip đo: dùng điều kiện baseline/pilot/doi_chung/hieu_chuan, không dùng 'nhap'.")
     from .cvat import client
 
@@ -508,7 +509,8 @@ def cmd_report(args, cfg):
     from .report.build import build_report
 
     res = build_report(
-        _p(cfg, "results") / "sessions.csv", _p(cfg, "timesheet"), _p(cfg, "results"), report_dir(cfg), cfg["targets"]
+        _p(cfg, "results") / "sessions.csv", _p(cfg, "timesheet"), _p(cfg, "results"), report_dir(cfg), cfg["targets"],
+        mo_phong=bool(cfg.get("mo_phong", {}).get("enabled")),
     )
     rep = report_dir(cfg)
     print(f"{res['sessions']} phiên, {res['pairs']} cặp baseline–pilot → {rep / 'results.md'}, {rep / 'results.html'}")

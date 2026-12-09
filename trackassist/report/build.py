@@ -16,6 +16,7 @@ import math
 from pathlib import Path
 from statistics import median
 
+from ..config import is_measured_clip
 from ..eval.timesheet import read_timesheet
 
 METRICS = [
@@ -40,17 +41,20 @@ NOT_MEASURED_PREFIX = ("T", "S", "U")
 
 
 def is_measured(clip_id: str) -> bool:
-    return clip_id[:1] not in NOT_MEASURED_PREFIX
+    """Vào báo cáo: clip của thiết kế thí nghiệm hiện hành (clips/phan_cong.csv), hoặc clip không phải T/S/U."""
+    return is_measured_clip(clip_id) or clip_id[:1] not in NOT_MEASURED_PREFIX
 
 
-def load_sessions(sessions_csv: Path, timesheet_csv: Path | None) -> tuple[list[dict], list[str]]:
+def load_sessions(sessions_csv: Path, timesheet_csv: Path | None, all_clips: bool = False) -> tuple[list[dict], list[str]]:
+    """``all_clips=True`` (chỉ dùng cho bộ mô phỏng) giữ cả clip khói/tune S, T, U."""
+    measured = (lambda cid: True) if all_clips else is_measured
     rows = list(csv.DictReader(Path(sessions_csv).open(encoding="utf-8-sig"))) if Path(sessions_csv).is_file() else []
-    rows = [r for r in rows if is_measured(r["clip_id"])]
+    rows = [r for r in rows if measured(r["clip_id"])]
     problems: list[str] = []
     times = {}
     if timesheet_csv and Path(timesheet_csv).is_file():
         ts, problems = read_timesheet(timesheet_csv)
-        times = {(s.clip_id, s.dieu_kien): s for s in ts if is_measured(s.clip_id)}
+        times = {(s.clip_id, s.dieu_kien): s for s in ts if measured(s.clip_id)}
     for r in rows:
         s = times.get((r["clip_id"], r["dieu_kien"]))
         r["minutes"] = s.minutes if s else None
@@ -213,7 +217,14 @@ def _svg_pairs(pairs, key, label, width=560, row=26) -> str:
     return "".join(parts)
 
 
-def to_html(md_text: str, pairs) -> str:
+MO_PHONG_BANNER = (
+    "> **DỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI SỐ ĐO.** Export và thời gian do `scripts/mo_phong.py` sinh từ GT/bản nháp "
+    "theo mô hình giả định trong `configs/mo_phong.yaml`. Chỉ dùng để chạy thử quy trình eval → report; "
+    "không đưa vào báo cáo dự án."
+)
+
+
+def to_html(md_text: str, pairs, mo_phong: bool = False) -> str:
     charts = "".join(f'<div class="card">{_svg_pairs(pairs, k, lb)}</div>' for k, lb, _ in METRICS)
     body = html.escape(md_text)
     return f"""<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -224,14 +235,16 @@ body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Seg
 main{{max-width:960px;margin:0 auto;padding:24px 16px}}.card{{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}}
 .t{{fill:var(--fg);font-weight:600;font-size:13px}}.m{{fill:var(--muted);font-size:12px}}pre{{white-space:pre-wrap;overflow-x:auto}}
 .lg span{{margin-right:16px}}.dot{{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}}
-</style></head><body><main><h1>Baseline vs pilot</h1>
+</style></head><body><main><h1>Baseline vs pilot</h1>{'<p class="card" style="border:2px solid #d64545;font-weight:600">DỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI SỐ ĐO. Chỉ dùng để chạy thử quy trình.</p>' if mo_phong else ''}
 <p class="lg"><span><i class="dot" style="background:var(--base)"></i>baseline (gán tay)</span><span><i class="dot" style="background:var(--pilot)"></i>pilot (sửa nháp)</span></p>
 {charts}<div class="card"><pre>{body}</pre></div></main></body></html>
 """
 
 
-def build_report(sessions_csv: Path, timesheet_csv: Path, out_dir: Path, report_dir: Path, targets: dict) -> dict:
-    rows, problems = load_sessions(sessions_csv, timesheet_csv)
+def build_report(
+    sessions_csv: Path, timesheet_csv: Path, out_dir: Path, report_dir: Path, targets: dict, mo_phong: bool = False
+) -> dict:
+    rows, problems = load_sessions(sessions_csv, timesheet_csv, all_clips=mo_phong)
     pairs = paired_table(rows)
     summary = summarize(pairs, targets)
     practice = practice_effect(rows)
@@ -243,6 +256,9 @@ def build_report(sessions_csv: Path, timesheet_csv: Path, out_dir: Path, report_
             w.writeheader()
             w.writerows(pairs)
     md = to_markdown(pairs, summary, practice, problems, rows)
+    if mo_phong:
+        title, rest = md.split("\n", 1)
+        md = f"{title} (MÔ PHỎNG)\n\n{MO_PHONG_BANNER}\n{rest}"
     (report_dir / "results.md").write_text(md, encoding="utf-8")
-    (report_dir / "results.html").write_text(to_html(md, pairs), encoding="utf-8")
+    (report_dir / "results.html").write_text(to_html(md, pairs, mo_phong), encoding="utf-8")
     return {"pairs": len(pairs), "sessions": len(rows), "problems": problems, "checks": summary["checks"]}

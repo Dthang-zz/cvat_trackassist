@@ -24,3 +24,6 @@ exports_luyen_tap/
 logs/timesheet_luyen_tap.csv
 # Log chạy máy (track, sweep, giao diện)
 logs/*.log
+# Mô phỏng (configs/mo_phong.yaml, scripts/mo_phong.py): dữ liệu ảo, không lên git
+exports_mo_phong/
+logs/timesheet_mo_phong.csv

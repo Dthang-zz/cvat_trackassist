@@ -27,7 +27,14 @@ class TimerError(ValueError):
 
 
 class SessionTimer:
-    def __init__(self, state_path: Path, timesheet_path: Path, now: Callable[[], datetime] = datetime.now):
+    def __init__(
+        self,
+        state_path: Path,
+        timesheet_path: Path,
+        now: Callable[[], datetime] = datetime.now,
+        measured: Callable[[str], bool] = lambda c: c[:1] in ("C", "K"),
+    ):
+        self.measured = measured
         self.state_path = Path(state_path)
         self.timesheet_path = Path(timesheet_path)
         self.now = now
@@ -99,7 +106,7 @@ class SessionTimer:
         if dieu_kien not in CONDITIONS:
             raise TimerError(f"Điều kiện phải là một trong {', '.join(sorted(CONDITIONS))}.")
         if (clip_id, dieu_kien) in self._existing_keys():
-            hint = "Sửa tay file nếu cần làm lại." if clip_id[:1] in ("C", "K") else "Mở job trên CVAT, bấm Sửa tiếp ở bảng extension để làm thêm (giờ cộng dồn)."
+            hint = "Sửa tay file nếu cần làm lại." if self.measured(clip_id) else "Mở job trên CVAT, bấm Sửa tiếp ở bảng extension để làm thêm (giờ cộng dồn)."
             raise TimerError(f"Timesheet đã có phiên {clip_id} {dieu_kien}. {hint}")
         self._save({"clip_id": clip_id, "dieu_kien": dieu_kien, "bat_dau": self.now().strftime(FMT), "pauses": []})
         return self.state()
@@ -115,7 +122,7 @@ class SessionTimer:
             raise TimerError("Đang có một phiên bấm giờ. Kết thúc hoặc bỏ phiên đó trước.")
         if not CLIP_RE.match(clip_id) or dieu_kien not in CONDITIONS:
             raise TimerError(f"Phiên {clip_id} {dieu_kien} không hợp lệ.")
-        if clip_id[:1] in ("C", "K"):
+        if self.measured(clip_id):
             raise TimerError(f"{clip_id} là clip đo: mỗi phiên chỉ bấm giờ một lần theo thiết kế thí nghiệm.")
         header, rows = self._rows()
         idx = next((i for i in range(len(rows) - 1, -1, -1) if (rows[i]["clip_id"].strip(), rows[i]["dieu_kien"].strip()) == (clip_id, dieu_kien)), None)

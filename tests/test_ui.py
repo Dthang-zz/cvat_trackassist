@@ -226,10 +226,14 @@ def test_cvat_job_result_and_sync_follow_result_tab_rules(tmp_path):
     assert client.post("/api/cvat/job/8/sync").status_code == 200
     assert runner.started[-1][0][:2] == ["cvat", "pull"]
     client.post("/api/timer/start", json={"clip_id": "P01", "dieu_kien": "baseline"})
+    # Bấm giờ làm P01 vào bảng phân công nên P01 thành clip đo: khi cờ thử extension bật thì bị chặn hẳn.
+    assert client.post("/api/cvat/job/9/sync").status_code == 403
+    cfg.setdefault("ui", {})["extension_thu"] = False
     r = client.post("/api/cvat/job/9/sync")
     assert r.status_code == 400 and "đang bấm giờ" in r.json()["detail"]
     hidden = client.get("/api/cvat/job/9/result").json()["row"]
     assert hidden["dang_bam_gio"] is True
+    cfg["ui"]["extension_thu"] = True
 
     assert client.get("/api/cvat/job/6/result").status_code == 403  # clip đo, extension_thu bật
     assert client.post("/api/cvat/job/6/sync").status_code == 403
@@ -444,3 +448,18 @@ def test_plan_add_and_remove_sessions(tmp_path):
     assert client.post("/api/plan/remove", json={"clip_id": "U02", "dieu_kien": "pilot"}).status_code == 200
     assert client.post("/api/plan/remove", json={"clip_id": "U02", "dieu_kien": "pilot"}).status_code == 400
     assert plan.read_text(encoding="utf-8").splitlines() == ["clip_id,dieu_kien,nguoi", "C01,baseline,TV1"]
+
+
+def test_clip_in_phan_cong_is_measured(tmp_path):
+    """Thiết kế đo lấy theo bảng phân công: P01 trong phan_cong thì không xem GT, không Sửa tiếp."""
+    from trackassist.config import is_measured_clip
+    from trackassist.ui.timer import SessionTimer, TimerError
+
+    cfg = _cfg(tmp_path)
+    (tmp_path / "phan_cong.csv").write_text("clip_id,dieu_kien\nP01,baseline\nP01,pilot\n", encoding="utf-8")
+    assert is_measured_clip("P01", cfg) and is_measured_clip("C05", cfg) and not is_measured_clip("U01", cfg)
+    ts = tmp_path / "ts.csv"
+    ts.write_text("clip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\nP01,pilot,2026-12-08 09:00:00,2026-12-08 09:20:00,0,1,\n", encoding="utf-8")
+    t = SessionTimer(tmp_path / ".timer.json", ts, measured=lambda c: is_measured_clip(c, cfg))
+    with pytest.raises(TimerError):
+        t.reopen("P01", "pilot")

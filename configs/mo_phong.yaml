@@ -1,0 +1,51 @@
+# Cấu hình MÔ PHỎNG: sinh export "gán tay" / "sửa nháp" ẢO và thời gian ẢO để chạy thử eval → report.
+#   python scripts/mo_phong.py --config configs/mo_phong.yaml
+#   trackassist --config configs/mo_phong.yaml eval
+#   trackassist --config configs/mo_phong.yaml report
+# KHÔNG PHẢI SỐ ĐO. Không chép file nào ở đây sang exports/, logs/timesheet.csv hay report/.
+# Báo cáo sinh ra có dòng "DỮ LIỆU MÔ PHỎNG" ở đầu.
+paths:
+  clips_csv: clips/clips.csv
+  phan_cong: clips/phan_cong_mo_phong.csv     # P01, S01 (luyện tập/khói) + T01, T02 (tune), mỗi clip baseline + pilot
+  exports: exports_mo_phong
+  results: results/mo_phong
+  report: results/mo_phong/report
+  timesheet: logs/timesheet_mo_phong.csv
+
+# --- chép từ configs/final.yaml (bản nháp pre.json đã sinh với tham số này) ---
+refine:
+  filter:
+    min_len: 8
+    min_score: 0.15
+  stitch:
+    max_center_dist: 0.0
+
+mo_phong:
+  enabled: true
+  seed: 7
+  # Chỉ cho phép clip luyện tập/khói/tune. Clip đo C, K và hiệu chuẩn C00 bị chặn.
+  clip_prefix: [P, S, T]
+
+  # ---- Người gán ảo (giả định, chỉnh được) ----
+  box_noise: 0.02           # độ lệch chuẩn của mỗi cạnh box, theo tỷ lệ rộng/cao box
+  keyframe_iou: 0.7         # người đặt keyframe theo luật guideline (IoU nội suy ≥ 0,7)
+  extra_keyframe_ratio: 0.2 # người đặt dư so với số keyframe tối thiểu
+  miss_short_track: 0.3     # xác suất bỏ sót track GT nhìn thấy < short_track_len frame
+  short_track_len: 8
+  pilot_keep_slight: 0.3    # xác suất người sửa bỏ qua cả một đoạn nháp chỉ lệch nhẹ (mọi frame 0,5 ≤ IoU < 0,7)
+  merge_gap: 2              # hai đoạn lệch cách nhau ≤ 2 frame tốt thì vẽ lại liền một đoạn
+
+  # ---- Mô hình thời gian (giây; giả định, không phải số đo) ----
+  # Đối chiếu duy nhất có thật: P01 pilot luyện tập, 88 thao tác trong ~10,4 phút →
+  # (624 − 60 − 150 − 120) s / 88 ≈ 3,3 s mỗi thao tác. Chọn 5 s cho thận trọng (n = 1, không đủ để hiệu chỉnh).
+  time:
+    setup: 60               # mở task, đọc guideline
+    review_per_frame: 3     # tua kiểm mỗi frame
+    pilot_read_qc: 120      # pilot: đọc review.csv + timeline.html
+    new_track: 15           # tạo track + chọn nhãn (cả baseline và pilot)
+    keyframe: 5             # đặt/sửa một keyframe
+    delete_track: 4
+    merge_split: 12
+    label_change: 4
+    noise_sigma: 0.2        # nhiễu nhân lognormal theo phiên
+    max_minutes: 60         # vượt thì ghi 60 phút, xong = 0

@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..cli import USER_CLIP, _p, clip_dir, export_path, next_user_clip, report_dir
-from ..config import ROOT
+from ..config import ROOT, is_measured_clip
 from ..eval.timesheet import CONDITIONS, read_timesheet
 from ..io.media import IMAGE_EXT, MAX_IMAGE_BYTES, VIDEO_EXT
 from .jobs import JobRunner
@@ -115,7 +115,7 @@ def _commands(req: RunRequest, cfg: dict) -> tuple[str, list[list[str]]]:
         cond = (req.condition or "").strip()
         if cond not in CONDITIONS | {"nhap"}:
             raise _bad("Chọn điều kiện của phiên.")
-        if cond == "nhap" and clip[:1] in ("C", "K"):
+        if cond == "nhap" and is_measured_clip(clip, cfg):
             raise _bad(f"{clip} là clip đo: không đẩy dạng bản nháp tự do.")
         exp = export_path(cfg, clip, cond)
         if a == "sync":
@@ -178,7 +178,7 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
             resp.headers["Cache-Control"] = "no-cache"
         return resp
     timesheet = _p(cfg, "timesheet")
-    timer = SessionTimer(timesheet.parent / ".timer.json", timesheet)
+    timer = SessionTimer(timesheet.parent / ".timer.json", timesheet, measured=lambda c: is_measured_clip(c, cfg))
 
     def ui_build() -> str:
         # Đổi khi file giao diện đổi: trang đang mở so với số này để biết cần tải lại.
@@ -343,7 +343,7 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
         """Task do tool đẩy có job này, kèm ``allowed`` (extension được làm việc trên phiên này không)."""
         for t in list_tasks(cfg):
             if (t.get("job_id") or _job_from_url(t.get("url"))) == job_id:
-                measured = t["clip_id"][:1] in MEASURED_PREFIX
+                measured = is_measured_clip(t["clip_id"], cfg)
                 allowed = not (measured and cfg.get("ui", {}).get("extension_thu", True))
                 return {**t, "measured": measured, "allowed": allowed}
         raise HTTPException(
@@ -390,7 +390,7 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
         clip, key = t["clip_id"], f"{t['clip_id']}|{t['condition']}"
         data = results(cfg, cfg["targets"], timer.state())
         row = next((r for r in data["rows"] + data["nhap"] if r["key"] == key), None)
-        if row is not None and clip[:1] in MEASURED_PREFIX:
+        if row is not None and is_measured_clip(clip, cfg):
             # Như tab Kết quả: clip đo chưa xong mọi phiên thì chưa so các phiên với nhau.
             if any(x["clip_id"] == clip and x["key"] != key and not x["xong"] for x in data["rows"]):
                 row["vs_baseline"] = None
