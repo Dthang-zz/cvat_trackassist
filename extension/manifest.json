@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "trackassist cho CVAT",
   "short_name": "trackassist",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Bấm giờ phiên gán nhãn và xem chỗ QC của bản nháp ngay trên trang job CVAT. Cần trackassist ui đang chạy.",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "alarms"],

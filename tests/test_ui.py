@@ -156,6 +156,7 @@ def _tasks(out, tasks):
 
 def test_cvat_job_maps_job_to_session_and_guards_measured_clips(tmp_path):
     cfg = _cfg(tmp_path)
+    cfg["ui"] = {"extension_thu": True}  # thử nhánh chặn; mặc định từ 09/12 là False
     review = "clip_id,track_id,label,frame_start,frame_end,rule,severity,message\n"
     _tasks(tmp_path / "runs" / "C01", {
         "N1-02A_C01_pilot": {"task_id": 5, "job_id": 6, "url": "http://localhost:8080/tasks/5/jobs/6", "condition": "pilot"},
@@ -185,13 +186,14 @@ def test_cvat_job_maps_job_to_session_and_guards_measured_clips(tmp_path):
     assert u["can_time"] is False and u["review"] is None  # chưa có review.csv, nhap không bấm giờ
     assert client.get("/api/cvat/job/99").status_code == 404
 
-    cfg["ui"] = {"extension_thu": False}  # sau M3
+    cfg["ui"] = {"extension_thu": False}  # mặc định từ 09/12
     c01 = TestClient(create_app(cfg)).get("/api/cvat/job/6").json()
     assert c01["extension_allowed"] and c01["can_time"] and c01["review"][0]["message"] == "lệch, đổi ID"
 
 
 def test_cvat_job_result_and_sync_follow_result_tab_rules(tmp_path):
     cfg = _cfg(tmp_path)
+    cfg["ui"] = {"extension_thu": True}  # thử nhánh chặn; mặc định từ 09/12 là False
     _tasks(tmp_path / "runs" / "P01", {
         "N1-02A_P01_pilot": {"task_id": 7, "job_id": 8, "condition": "pilot"},
         "N1-02A_P01_baseline": {"task_id": 9, "job_id": 9, "condition": "baseline"},
@@ -463,3 +465,8 @@ def test_clip_in_phan_cong_is_measured(tmp_path):
     t = SessionTimer(tmp_path / ".timer.json", ts, measured=lambda c: is_measured_clip(c, cfg))
     with pytest.raises(TimerError):
         t.reopen("P01", "pilot")
+
+
+def test_default_config_lets_extension_time_measured_clips():
+    """Từ 09/12/2026 extension bấm giờ được cả trên clip đo (ui.extension_thu: false)."""
+    assert load_config()["ui"]["extension_thu"] is False
