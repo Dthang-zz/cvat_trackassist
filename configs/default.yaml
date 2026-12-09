@@ -3,8 +3,9 @@
 
 paths:
   runs: runs              # đầu ra theo clip: runs/<clip>/...
-  exports: exports        # file xuất từ CVAT: <clip>_<dieu_kien>_<nguoi>.zip
+  exports: exports        # file xuất từ CVAT: <clip>_<dieu_kien>.zip
   results: results
+  report: report          # report/results.md, .html (luyện tập ghi ra chỗ khác)
   clips_csv: clips/clips.csv
   phan_cong: clips/phan_cong.csv   # ai làm phiên nào (bảng Thiết kế thí nghiệm)
   timesheet: logs/timesheet.csv
@@ -71,6 +72,9 @@ eval:
 
 cvat:
   image_quality: 95
+
+ui:
+  extension_thu: true     # extension trình duyệt đang thử: không bấm giờ, không hiện chỗ QC trên clip đo C/K (chỉ tắt sau M3)
 
 import:                   # dữ liệu tự thêm (trackassist import, nút Thêm dữ liệu trên web)
   fps: 5                  # như BDD100K MOT

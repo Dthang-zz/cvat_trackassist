@@ -63,4 +63,4 @@ def test_import_refuses_measured_clip_id_and_cleans_up_on_error(tmp_path):
 def test_cvat_draft_condition_refused_for_measured_clips(tmp_path):
     for clip in ("C01", "K02", "C00"):
         with pytest.raises(SystemExit, match="clip đo"):
-            main(["--config", _cfg(tmp_path), "cvat", "push", "--clip", clip, "--condition", "nhap", "--person", "TV1"])
+            main(["--config", _cfg(tmp_path), "cvat", "push", "--clip", clip, "--condition", "nhap"])

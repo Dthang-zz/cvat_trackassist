@@ -17,9 +17,16 @@ from statistics import mean
 import yaml
 
 from .config import ROOT, load_config, load_dotenv, set_dotted, write_run_json
+from .config import is_measured_clip
 from .schema import Clip, load_clip, save_clip
 
-EXPORT_NAME = re.compile(r"^(?P<clip>[A-Z]\d{2})_(?P<cond>baseline|pilot|doi_chung|hieu_chuan)_(?P<person>[A-Za-z0-9]+)$")
+# Một phiên = một clip + một điều kiện: exports/<clip>_<dieu_kien>.zip
+EXPORT_NAME = re.compile(r"^(?P<clip>[A-Z]\d{2})_(?P<cond>baseline|pilot|doi_chung|hieu_chuan)$")
+# Bản kéo về của task "nhap" (dữ liệu tự thêm, clip tune/khói/luyện tập): runs/<clip>/cvat.zip
+NHAP_EXPORT = re.compile(r"^cvat$")
+CLIP_ID = re.compile(r"^[A-Z]\d{2}$")
+# Clip được xem GT bất cứ lúc nào: tune (T), khói (S), luyện tập (P). Clip khác chỉ khi mọi phiên đã xong.
+GT_OPEN_PREFIX = ("T", "S", "P")
 
 
 # ------------------------------------------------------------------ tiện ích
@@ -27,6 +34,12 @@ EXPORT_NAME = re.compile(r"^(?P<clip>[A-Z]\d{2})_(?P<cond>baseline|pilot|doi_chu
 
 def _p(cfg: dict, key: str) -> Path:
     p = Path(cfg["paths"][key])
+    return p if p.is_absolute() else ROOT / p
+
+
+def report_dir(cfg: dict) -> Path:
+    """Thư mục report/results.md, .html (cấu hình luyện tập ghi ra chỗ khác)."""
+    p = Path(cfg["paths"].get("report", "report"))
     return p if p.is_absolute() else ROOT / p
 
 
@@ -175,7 +188,7 @@ def cmd_viz(args, cfg):
 
     out = clip_dir(cfg, args.clip)
     # Thiết kế thí nghiệm: không xem GT của clip hiệu chuẩn/đo/đối chứng trước khi xong phiên.
-    if args.stage == "gt" and args.clip[:1] not in ("T", "S") and not args.allow_gt:
+    if args.stage == "gt" and is_measured_clip(args.clip, cfg) and not args.allow_gt:
         raise SystemExit(
             f"{args.clip} là clip hiệu chuẩn/đo/đối chứng: không xem GT trước khi mọi phiên trên clip này xong. "
             "Đã xong thì thêm --allow-gt."
@@ -247,23 +260,37 @@ def cmd_import(args, cfg):
     # File tải qua web được lưu thành "<ngày-giờ>_<tên gốc>": chỉ giữ tên gốc để hiển thị.
     shown = re.sub(r"^\d{8}-\d{6}(?:-\d+)?_", "", src.name)
     info.update({"clip_id": cid, "name": args.name or Path(shown).stem, "source": shown, "added": started.isoformat(timespec="seconds")})
+    if "uploads" in cfg["paths"] and src.resolve().parent == _p(cfg, "uploads").resolve():
+        info["upload"] = src.name  # tải lên qua web: xoá clip thì xoá luôn file này
     (out / "source.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{cid}: {info['frames']} ảnh {info['width']}×{info['height']} từ {src.name} → {out / 'images'}")
 
 
-def _save_cvat_task(out: Path, name: str, info: dict, condition: str, person: str) -> None:
+def _save_cvat_task(out: Path, name: str, info: dict, condition: str, update: bool = False) -> None:
+    """Ghi task vào ``runs/<clip>/cvat_tasks.json``. ``update``: chỉ cập nhật các khoá trong ``info``."""
     path = out / "cvat_tasks.json"
     tasks = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    tasks[name] = {**info, "condition": condition, "person": person, "created": datetime.now().isoformat(timespec="seconds")}
+    if update and name in tasks:
+        tasks[name].update(info)
+    else:
+        tasks[name] = {**info, "condition": condition, "created": datetime.now().isoformat(timespec="seconds")}
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(tasks, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def export_path(cfg: dict, clip: str, condition: str) -> Path:
+    """Nơi `cvat pull` lưu bản kéo về: exports/ cho phiên đo, runs/<clip>/ cho bản nháp tự do."""
+    if condition == "nhap":
+        return clip_dir(cfg, clip) / "cvat.zip"  # không vào exports/: không dùng để đo
+    return _p(cfg, "exports") / f"{clip}_{condition}.zip"
+
+
 def cmd_cvat(args, cfg):
-    if args.condition == "nhap" and args.clip[:1] in ("C", "K"):
+    if args.condition == "nhap" and is_measured_clip(args.clip, cfg):
         raise SystemExit(f"{args.clip} là clip đo: dùng điều kiện baseline/pilot/doi_chung/hieu_chuan, không dùng 'nhap'.")
     from .cvat import client
 
-    name = client.task_name(args.clip, args.condition, args.person)
+    name = client.task_name(args.clip, args.condition)
     out = clip_dir(cfg, args.clip)
     if args.action == "push":
         images = sorted((out / "images").glob("*.jpg"))
@@ -273,25 +300,32 @@ def cmd_cvat(args, cfg):
         if args.condition in DRAFT_CONDITIONS:
             xml = _need(out / "pre.xml", "Chạy `trackassist refine` trước.")
         info = client.push(images, name, xml, image_quality=cfg["cvat"]["image_quality"])
-        _save_cvat_task(out, name, info, args.condition, args.person)
+        _save_cvat_task(out, name, info, args.condition)
         print(f"Đã tạo {name}: {info['url']}")
     elif args.action == "pull":
-        if args.condition == "nhap":
-            dst = out / f"cvat_{args.person}.zip"  # không vào exports/: dữ liệu tự thêm không dùng để đo
-        else:
-            dst = _p(cfg, "exports") / f"{args.clip}_{args.condition}_{args.person}.zip"
-        client.pull(name, dst)
+        dst = export_path(cfg, args.clip, args.condition)
+        res = client.pull(name, dst)
+        info = {
+            "pulled_at": datetime.now().isoformat(timespec="seconds"),
+            "pulled_updated": res["updated"],
+            "export": str(dst),
+        }
+        if res.get("task_id") is not None:
+            info["task_id"] = res["task_id"]
+        _save_cvat_task(out, name, info, args.condition, update=True)
         print(f"Đã xuất {name} → {dst}")
+        if res["previous"]:
+            print(f"Bản kéo về trước được giữ ở {res['previous']}")
     elif args.action == "roundtrip":
         # W1-08: đẩy bản nháp lên, kéo về ngay, so keyframe/cờ.
         from .eval.edits import count_pilot
         from .io.cvat_xml import read_cvat_xml
 
-        name = client.task_name(args.clip, "roundtrip", args.person)
+        name = client.task_name(args.clip, "roundtrip")
         images = sorted((out / "images").glob("*.jpg"))
         src = args.xml or out / "pre.xml"
         client.push(images, name, _need(Path(src), "Cần file XML để thử."))
-        dst = out / f"roundtrip_{args.person}.zip"
+        dst = out / "roundtrip.zip"
         client.pull(name, dst)
         sent, back = read_cvat_xml(Path(src)), read_cvat_xml(dst)
         diff = count_pilot(sent, back)
@@ -300,30 +334,56 @@ def cmd_cvat(args, cfg):
         print("KHỚP: CVAT giữ nguyên keyframe, cờ và nhãn." if ok else "LỆCH: xem các số khác 0 ở trên.")
 
 
+def export_key(path: Path) -> tuple[str, str] | None:
+    """(clip, điều kiện) của một file kéo về từ CVAT, hoặc None nếu tên không đúng mẫu."""
+    path = Path(path)
+    m = EXPORT_NAME.match(path.stem)
+    if m:
+        return m["clip"], m["cond"]
+    if NHAP_EXPORT.match(path.stem) and CLIP_ID.match(path.parent.name):
+        return path.parent.name, "nhap"
+    return None
+
+
 def _eval_export(path: Path, cfg: dict) -> dict:
-    from .eval.edits import count_baseline, count_pilot
+    """Chấm một file export. Có GT thì tính MOTA/IDF1…; không có GT thì chỉ đếm công sửa."""
+    from .eval.edits import _keyframes, count_baseline, count_pilot
     from .eval.mot_metrics import evaluate
     from .io.bdd import load_ignore
     from .io.cvat_xml import read_cvat_xml
 
-    m = EXPORT_NAME.match(path.stem)
-    if not m:
-        raise SystemExit(f"{path.name}: tên file cần dạng <clip>_<dieu_kien>_<nguoi>.zip, ví dụ C01_pilot_TV2.zip")
-    cid, cond, person = m["clip"], m["cond"], m["person"]
+    key = export_key(path)
+    if key is None:
+        raise SystemExit(
+            f"{path.name}: tên file cần dạng <clip>_<dieu_kien>.zip (ví dụ C01_pilot.zip) "
+            "hoặc runs/<clip>/cvat.zip"
+        )
+    cid, cond = key
     out = clip_dir(cfg, cid)
-    gt = load_clip(_need(out / "gt.json", "Chạy `trackassist prepare` trước."))
     final = read_cvat_xml(path, cid)
-    if final.frames != gt.frames:
-        raise SystemExit(f"{path.name}: {final.frames} frame, GT có {gt.frames}")
-    row = {"clip_id": cid, "nguoi": person, "dieu_kien": cond, "export": path.name}
-    met = evaluate(gt, final, load_ignore(out / "ignore.json"), cfg["eval"]["iou_thr"], cfg["data"]["min_box_height"])
-    row.update({k: (round(v, 4) if isinstance(v, float) else v) for k, v in met.items()})
-    if cond == "pilot":
+    row = {"clip_id": cid, "dieu_kien": cond, "export": path.name}
+    has_gt = (out / "gt.json").is_file()
+    if has_gt:
+        gt = load_clip(out / "gt.json")
+        if final.frames != gt.frames:
+            raise SystemExit(f"{path.name}: {final.frames} frame, GT có {gt.frames}")
+        met = evaluate(gt, final, load_ignore(out / "ignore.json"), cfg["eval"]["iou_thr"], cfg["data"]["min_box_height"])
+        row.update({k: (round(v, 4) if isinstance(v, float) else v) for k, v in met.items()})
+    elif cond != "nhap":
+        print(f"{path.name}: {cid} chưa có gt.json, chỉ đếm công sửa (chạy `trackassist prepare` để có MOTA/IDF1).")
+    ratio = None
+    if cond in DRAFT_CONDITIONS:
         pre = load_clip(_need(out / "pre.json", "Thiếu bản nháp của clip này."))
         ed = count_pilot(pre, final, cfg["eval"]["same_keyframe_iou"])
+        n_pre = sum(len(_keyframes(t)) for t in pre.tracks)
+        ratio = round(ed["kf_kept"] / n_pre, 4) if n_pre else None
     else:
         ed = count_baseline(final)
     row.update({f"edits_{k}": v for k, v in ed.items()})
+    # Không cần GT: tỷ lệ keyframe của bản nháp mà người sửa giữ nguyên.
+    row["kf_kept_ratio"] = ratio
+    row["co_gt"] = int(has_gt)
+    row["danh_gia_luc"] = datetime.now().isoformat(timespec="seconds")
     return row
 
 
@@ -354,20 +414,40 @@ def cmd_eval(args, cfg):
         print(f"{len(rows)} dòng → {results / 'machine.csv'}")
         return
 
-    exports = [Path(p) for p in args.export] if args.export else sorted(_p(cfg, "exports").glob("*.zip"))
+    if args.export:
+        exports = [Path(p) for p in args.export]
+    else:
+        exports = sorted(_p(cfg, "exports").glob("*.zip")) + sorted(_p(cfg, "runs").glob("*/cvat.zip"))
     if not exports:
         raise SystemExit("Không có file export nào.")
-    sessions_csv = results / "sessions.csv"
-    old = {}
-    if sessions_csv.is_file() and args.export:
-        old = {(r["clip_id"], r["nguoi"], r["dieu_kien"]): r for r in csv.DictReader(sessions_csv.open(encoding="utf-8-sig"))}
+    # Phiên đo → results/sessions.csv (dùng cho báo cáo); bản nháp tự do → results/nhap_sessions.csv (không trộn).
+    targets = {"main": results / "sessions.csv", "nhap": results / "nhap_sessions.csv"}
+    tables: dict[str, dict] = {"main": {}, "nhap": {}}
+    if args.export:  # chấm vài file: giữ các dòng cũ của file khác
+        for k, path in targets.items():
+            if path.is_file():
+                tables[k] = {(r["clip_id"], r["dieu_kien"]): r for r in csv.DictReader(path.open(encoding="utf-8-sig"))}
+    touched, failed = set(), []
     for p in exports:
-        row = _eval_export(p, cfg)
-        old[(row["clip_id"], row["nguoi"], row["dieu_kien"])] = row
-        print(f"{p.name}: MOTA {row['mota']:.3f} · IDF1 {row['idf1']:.3f} · IDSW {row['num_switches']} · thao tác {row['edits_total']}")
-    rows = sorted(old.values(), key=lambda r: (r["clip_id"], r["dieu_kien"], r["nguoi"]))
-    _write_csv(sessions_csv, rows)
-    print(f"→ {sessions_csv}")
+        try:
+            row = _eval_export(p, cfg)
+        except SystemExit as exc:  # một file hỏng không chặn các file khác
+            failed.append(f"{p.name}: {exc}")
+            print(f"BỎ QUA {p.name}: {exc}")
+            continue
+        k = "nhap" if row["dieu_kien"] == "nhap" else "main"
+        tables[k][(row["clip_id"], row["dieu_kien"])] = row
+        touched.add(k)
+        q = f"MOTA {float(row['mota']):.3f} · IDF1 {float(row['idf1']):.3f} · IDSW {row['num_switches']}" if row.get("mota") is not None else "không có GT"
+        kept = f" · giữ {float(row['kf_kept_ratio']):.0%} keyframe nháp" if row.get("kf_kept_ratio") not in (None, "") else ""
+        print(f"{p.name}: {q} · thao tác {row['edits_total']}{kept}")
+    for k in touched | ({"main"} if not args.export else set()):
+        rows = sorted(tables[k].values(), key=lambda r: (r["clip_id"], r["dieu_kien"]))
+        if rows or targets[k].is_file():
+            _write_csv(targets[k], rows)
+            print(f"→ {targets[k]}")
+    if failed:
+        raise SystemExit(f"{len(failed)} file không chấm được:\n" + "\n".join(failed))
 
 
 def cmd_sweep(args, cfg):
@@ -429,9 +509,11 @@ def cmd_report(args, cfg):
     from .report.build import build_report
 
     res = build_report(
-        _p(cfg, "results") / "sessions.csv", _p(cfg, "timesheet"), _p(cfg, "results"), ROOT / "report", cfg["targets"]
+        _p(cfg, "results") / "sessions.csv", _p(cfg, "timesheet"), _p(cfg, "results"), report_dir(cfg), cfg["targets"],
+        mo_phong=bool(cfg.get("mo_phong", {}).get("enabled")),
     )
-    print(f"{res['sessions']} phiên, {res['pairs']} cặp baseline–pilot → report/results.md, report/results.html")
+    rep = report_dir(cfg)
+    print(f"{res['sessions']} phiên, {res['pairs']} cặp baseline–pilot → {rep / 'results.md'}, {rep / 'results.html'}")
     for name, ok in res["checks"]:
         print(f"  {'Đạt' if ok else 'Chưa đạt'}: {name}")
     for p in res["problems"]:
@@ -549,7 +631,6 @@ def build_parser() -> argparse.ArgumentParser:
         default="pilot",
         help="nhap = bản nháp cho dữ liệu tự thêm/clip thử, không dùng cho clip đo C/K",
     )
-    p.add_argument("--person", required=True, help="TV1..TV3")
     p.add_argument("--xml", help="roundtrip: file XML để thử (mặc định pre.xml của clip)")
     p.set_defaults(func=cmd_cvat)
 

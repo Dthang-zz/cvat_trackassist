@@ -125,11 +125,11 @@ def test_estimate_effort_perfect_draft_is_zero():
 def test_timesheet(tmp_path):
     p = tmp_path / "t.csv"
     p.write_text(
-        "clip_id,nguoi,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
-        "C01,TV1,baseline,2026-12-08 14:00,2026-12-08 14:50,5,1,\n"
-        "C01,TV2,pilot,23:50,00:10,0,1,qua nửa đêm\n"
-        "C02,TV2,sai,14:00,14:10,0,1,\n"
-        "C03,TV3,baseline,14:00,15:30,0,0,quá giờ\n",
+        "clip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
+        "C01,baseline,2026-12-08 14:00,2026-12-08 14:50,5,1,\n"
+        "C01,pilot,23:50,00:10,0,1,qua nửa đêm\n"
+        "C02,sai,14:00,14:10,0,1,\n"
+        "C03,baseline,14:00,15:30,0,0,quá giờ\n",
         encoding="utf-8",
     )
     sessions, problems = read_timesheet(p)
@@ -142,19 +142,19 @@ def test_report(tmp_path):
     sess = tmp_path / "sessions.csv"
     rows = []
     for i, clip in enumerate(["C01", "C02", "C03"]):
-        rows.append({"clip_id": clip, "nguoi": "TV1", "dieu_kien": "baseline", "edits_total": 100, "num_switches": 2, "mota": 0.8, "idf1": 0.8})
-        rows.append({"clip_id": clip, "nguoi": "TV2", "dieu_kien": "pilot", "edits_total": 30 + i, "num_switches": 1, "mota": 0.81, "idf1": 0.79})
-    rows.append({"clip_id": "K01", "nguoi": "TV1", "dieu_kien": "doi_chung", "edits_total": 90, "num_switches": 2, "mota": 0.8, "idf1": 0.8})
+        rows.append({"clip_id": clip, "dieu_kien": "baseline", "edits_total": 100, "num_switches": 2, "mota": 0.8, "idf1": 0.8})
+        rows.append({"clip_id": clip, "dieu_kien": "pilot", "edits_total": 30 + i, "num_switches": 1, "mota": 0.81, "idf1": 0.79})
+    rows.append({"clip_id": "K01", "dieu_kien": "doi_chung", "edits_total": 90, "num_switches": 2, "mota": 0.8, "idf1": 0.8})
     with sess.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
     ts = tmp_path / "ts.csv"
-    lines = ["clip_id,nguoi,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu"]
+    lines = ["clip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu"]
     for clip in ["C01", "C02", "C03"]:
-        lines.append(f"{clip},TV1,baseline,14:00,14:40,0,1,")
-        lines.append(f"{clip},TV2,pilot,15:00,15:20,0,1,")
-    lines.append("K01,TV1,doi_chung,14:00,14:36,0,1,")
+        lines.append(f"{clip},baseline,14:00,14:40,0,1,")
+        lines.append(f"{clip},pilot,15:00,15:20,0,1,")
+    lines.append("K01,doi_chung,14:00,14:36,0,1,")
     ts.write_text("\n".join(lines) + "\n", encoding="utf-8")
     res = build_report(sess, ts, tmp_path / "results", tmp_path / "report", {"time_reduction": 0.3, "edit_reduction": 0.5, "quality_drop": 0.02})
     assert res["pairs"] == 3
@@ -181,7 +181,7 @@ def test_cli_eval_end_to_end(tmp_path, capsys):
     pre = Clip("C01", 1280, 720, 30, [sparsify_track(t, 30) for t in gt.tracks])
     save_clip(pre, tmp_path / "runs" / "C01" / "pre.json")
     (tmp_path / "exports").mkdir()
-    for name in ("C01_pilot_TV2", "C01_baseline_TV1"):
+    for name in ("C01_pilot", "C01_baseline"):
         xml = write_cvat_xml(pre, tmp_path / f"{name}.xml")
         with zipfile.ZipFile(tmp_path / "exports" / f"{name}.zip", "w") as zf:
             zf.write(xml, "annotations.xml")
@@ -206,7 +206,7 @@ def test_report_baseline_only_lists_sessions(tmp_path):
     # W2-07: khi mới có phiên baseline, báo cáo vẫn phải có bảng từng phiên.
     sess = tmp_path / "sessions.csv"
     rows = [
-        {"clip_id": c, "nguoi": "TV1", "dieu_kien": "baseline", "edits_total": n, "num_switches": 2, "mota": 0.8, "idf1": 0.75}
+        {"clip_id": c, "dieu_kien": "baseline", "edits_total": n, "num_switches": 2, "mota": 0.8, "idf1": 0.75}
         for c, n in (("C01", 100), ("C05", 120))
     ]
     with sess.open("w", newline="", encoding="utf-8") as fh:
@@ -215,16 +215,16 @@ def test_report_baseline_only_lists_sessions(tmp_path):
         w.writerows(rows)
     ts = tmp_path / "ts.csv"
     ts.write_text(
-        "clip_id,nguoi,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
-        "C01,TV1,baseline,14:00,14:40,0,1,\n"
-        "C05,TV1,baseline,15:00,15:50,0,1,\n"
-        "C02,TV2,baseline,15:00,15:30,0,1,\n",
+        "clip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
+        "C01,baseline,14:00,14:40,0,1,\n"
+        "C05,baseline,15:00,15:50,0,1,\n"
+        "C02,baseline,15:00,15:30,0,1,\n",
         encoding="utf-8",
     )
     res = build_report(sess, ts, tmp_path / "results", tmp_path / "report", {"time_reduction": 0.3, "edit_reduction": 0.5, "quality_drop": 0.02})
     assert res["pairs"] == 0 and res["sessions"] == 2
     md = (tmp_path / "report" / "results.md").read_text(encoding="utf-8")
     assert "## Từng phiên" in md
-    assert "| C01 | TV1 | baseline | có | 40 | 100 | 2 | 0.800 | 0.750 |" in md
-    assert "| **Trung vị baseline** | n = 2 | | | 45 | 110 |" in md
-    assert any(p.startswith("C02 TV2 baseline: có dòng timesheet") for p in res["problems"])
+    assert "| C01 | baseline | có | 40 | 100 | 2 | 0.800 | 0.750 |" in md
+    assert "| **Trung vị baseline** | n = 2 | | 45 | 110 |" in md
+    assert any(p.startswith("C02 baseline: có dòng timesheet") for p in res["problems"])

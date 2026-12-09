@@ -15,6 +15,36 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = ROOT / "configs" / "default.yaml"
 
 
+# Clip đo luôn được bảo vệ (không xem GT trước khi xong phiên, không bấm giờ lại, không dùng extension...):
+# mọi clip C/K cũ cộng các clip trong bảng phân công của thiết kế hiện hành (paths.phan_cong).
+MEASURED_PREFIX = ("C", "K")
+_measured_cache: dict[str, tuple[float, frozenset[str]]] = {}
+
+
+def measured_clips(cfg: dict | None = None) -> frozenset[str]:
+    if cfg is None:
+        cfg = load_config(None)
+    p = Path(cfg["paths"].get("phan_cong", "clips/phan_cong.csv"))
+    p = p if p.is_absolute() else ROOT / p
+    if not p.is_file():
+        return frozenset()
+    mtime = p.stat().st_mtime
+    hit = _measured_cache.get(str(p))
+    if hit and hit[0] == mtime:
+        return hit[1]
+    import csv
+
+    with p.open(encoding="utf-8-sig", newline="") as fh:
+        clips = frozenset(r["clip_id"].strip() for r in csv.DictReader(fh) if r.get("clip_id"))
+    _measured_cache[str(p)] = (mtime, clips)
+    return clips
+
+
+def is_measured_clip(clip_id: str, cfg: dict | None = None) -> bool:
+    """Clip thuộc thí nghiệm đo (theo bảng phân công) hoặc clip C/K."""
+    return clip_id[:1] in MEASURED_PREFIX or clip_id in measured_clips(cfg)
+
+
 def load_dotenv(path: Path | None = None) -> None:
     """Nạp ``KEY=VALUE`` từ .env vào biến môi trường (không ghi đè biến đã có)."""
     path = path or ROOT / ".env"

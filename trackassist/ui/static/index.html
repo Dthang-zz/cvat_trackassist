@@ -13,10 +13,11 @@
   <nav class="tabs" role="tablist" aria-label="Màn hình">
     <button role="tab" id="tab-btn-clips" data-tab="clips" aria-controls="tab-clips">Clip</button>
     <button role="tab" id="tab-btn-timer" data-tab="timer" aria-controls="tab-timer">Bấm giờ<span id="tab-live" class="tab-live" hidden></span></button>
+    <button role="tab" id="tab-btn-results" data-tab="results" aria-controls="tab-results">Kết quả<span id="tab-sync" class="tab-sync" hidden title="Số phiên có thay đổi mới trên CVAT chưa kéo về"></span></button>
   </nav>
-  <label class="who">Bạn là <select id="person"><option value="">chọn…</option></select></label>
 </header>
 <div class="env" id="env" aria-live="polite"></div>
+<div class="update-bar" id="update-bar" hidden role="status">Giao diện vừa được cập nhật. <button class="btn primary" id="update-reload">Tải lại trang</button> <span class="note">(đồng hồ bấm giờ không bị mất)</span></div>
 
 <main>
   <section id="tab-clips" role="tabpanel" aria-labelledby="tab-btn-clips">
@@ -24,21 +25,23 @@
       <p class="hint" id="clips-hint">Đang đọc trạng thái clip…</p>
       <div class="actions">
         <button class="btn primary" id="add-toggle" aria-expanded="false" aria-controls="add-panel">Thêm dữ liệu</button>
-        <button class="btn" data-global="stats" title="trackassist stats">Thống kê nhãn BDD100K</button>
-        <button class="btn" data-global="eval" title="trackassist eval">Đánh giá mọi export</button>
-        <button class="btn" data-global="report" title="trackassist report">Lập báo cáo</button>
       </div>
     </div>
     <form class="panel add-panel" id="add-panel" hidden>
       <div class="add-head">
         <h2>Thêm video hoặc bộ ảnh của bạn</h2>
-        <p class="note">Dùng để thử tool và làm demo. Dữ liệu tự thêm có mã U01, U02…, không có GT nên không tính MOTA và không dùng cho phiên đo.</p>
+        <p class="note">Dữ liệu tự thêm có mã U01, U02…: không có GT nên chỉ đo thời gian và số thao tác (không có MOTA), và không tính vào báo cáo.</p>
       </div>
       <label class="drop" id="drop" for="add-file">
-        <input type="file" id="add-file" accept=".mp4,.mov,.avi,.mkv,.webm,.m4v,.zip">
-        <span class="drop-main" id="drop-main">Kéo thả file vào đây, hoặc bấm để chọn</span>
-        <span class="drop-sub" id="drop-sub">Video .mp4, .mov, .avi, .mkv hoặc file .zip chứa ảnh .jpg/.png</span>
+        <input type="file" id="add-file" accept=".mp4,.mov,.avi,.mkv,.webm,.m4v,.zip,.jpg,.jpeg,.png" multiple>
+        <span class="drop-main" id="drop-main">Kéo thả file hoặc thư mục ảnh vào đây, hoặc bấm để chọn</span>
+        <span class="drop-sub" id="drop-sub">Video .mp4, .mov, .avi, .mkv; file .zip ảnh; hoặc nhiều ảnh .jpg/.png (chọn nhiều bằng Ctrl+A)</span>
       </label>
+      <p class="drop-alt">
+        <input type="file" id="add-dir" webkitdirectory multiple hidden>
+        <button class="btn" id="add-dir-btn" type="button">Chọn cả thư mục ảnh</button>
+        <span class="note">Ví dụ một chuỗi BDD100K: <code>images/track/val/&lt;tên chuỗi&gt;/</code>, 200 ảnh .jpg. Ảnh được xếp theo tên file.</span>
+      </p>
       <div class="add-grid">
         <label class="field">Tên hiển thị<input id="add-name" maxlength="80" placeholder="Ví dụ: Ngã tư Láng Hạ"></label>
         <label class="field" data-kind="video">Bắt đầu (giây)<input id="add-start" type="number" min="0" step="0.5" value="0"></label>
@@ -64,6 +67,36 @@
     </div>
   </section>
 
+  <section id="tab-results" role="tabpanel" aria-labelledby="tab-btn-results" hidden>
+    <div class="toolbar">
+      <p class="hint" id="res-hint">Đang đọc kết quả…</p>
+      <div class="actions">
+        <label class="field res-filter">Clip<select id="res-clip"><option value="">Tất cả</option></select></label>
+        <label class="auto sync-toggle" title="Khi CVAT có bản lưu mới và job đã đứng yên 1 phút, tự kéo về và chấm lại. Không động tới phiên đang bấm giờ."><input type="checkbox" id="auto-sync"> Tự cập nhật từ CVAT</label>
+        <button class="btn" id="res-check" title="Hỏi CVAT xem phiên nào vừa được lưu">Kiểm tra CVAT</button>
+        <button class="btn" data-global="eval" title="trackassist eval">Chấm lại mọi export</button>
+        <button class="btn" data-global="report" title="trackassist report">Lập báo cáo</button>
+      </div>
+    </div>
+    <div id="res-checks"></div>
+    <h2>Các phiên</h2>
+    <p class="note">Mỗi phiên một dòng: thời gian lấy từ timesheet, thao tác và chất lượng lấy từ bản kéo về từ CVAT. Clip có GT mới tính MOTA/IDF1; không có GT thì chỉ đo công sửa. Tiêu chí và báo cáo chỉ tính clip đo/luyện tập (không tính clip T, S, U).</p>
+    <div class="table-wrap">
+      <table class="res">
+        <thead><tr><th>Phiên</th><th class="num">Thời gian</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th class="num" title="IoU trung bình giữa box của bạn và box GT, chỉ tính các cặp đã khớp (IoU ≥ 0,5). Càng gần 1 box càng khít.">IoU TB</th><th>Chất lượng so với GT</th><th>So sánh</th><th>CVAT</th><th></th></tr></thead>
+        <tbody id="res-rows"></tbody>
+      </table>
+    </div>
+    <h2>Bản nháp tự do (không dùng để đo)</h2>
+    <p class="note">Task “Bản nháp” (đẩy bằng điều kiện Bản nháp, không bấm giờ). Lưu riêng ở results/nhap_sessions.csv, không vào báo cáo.</p>
+    <div class="table-wrap">
+      <table class="res">
+        <thead><tr><th>Phiên</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th class="num" title="IoU trung bình giữa box của bạn và box GT, chỉ tính các cặp đã khớp (IoU ≥ 0,5). Càng gần 1 box càng khít.">IoU TB</th><th>Chi tiết sửa</th><th>Chất lượng so với GT</th><th>CVAT</th><th></th></tr></thead>
+        <tbody id="res-nhap"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section id="tab-timer" role="tabpanel" aria-labelledby="tab-btn-timer" hidden>
     <div class="timer-grid">
       <div class="panel" id="timer-left"></div>
@@ -82,7 +115,7 @@
     <div id="ts-problems"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Clip</th><th>Người</th><th>Điều kiện</th><th>Bắt đầu</th><th>Kết thúc</th><th class="num">Nghỉ (phút)</th><th class="num">Làm (phút)</th><th>Xong</th><th>Ghi chú</th></tr></thead>
+        <thead><tr><th>Clip</th><th>Điều kiện</th><th>Bắt đầu</th><th>Kết thúc</th><th class="num">Nghỉ (phút)</th><th class="num">Làm (phút)</th><th>Xong</th><th>Ghi chú</th></tr></thead>
         <tbody id="ts-rows"></tbody>
       </table>
     </div>
@@ -95,6 +128,7 @@
     <strong id="job-title"></strong>
     <span class="job-time" id="job-time"></span>
     <button class="btn quiet" id="job-toggle" aria-expanded="true">Thu gọn log</button>
+    <button class="btn quiet" id="job-close" hidden>Ẩn</button>
   </div>
   <pre id="job-log"></pre>
 </aside>

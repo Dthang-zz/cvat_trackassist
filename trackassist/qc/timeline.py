@@ -72,7 +72,7 @@ def render_timeline(clip: Clip, issues: list[Issue], title: str | None = None) -
         x = LEFT + f * CELL
         parts.append(f'<line x1="{x}" y1="{TOP - 4}" x2="{x}" y2="{height - 10}" stroke="var(--line)"/>')
         parts.append(f'<text x="{x + 2}" y="{TOP - 10}" class="muted">{f}</text>')
-    parts.append(f'<rect id="hl" class="row-hl" x="0" y="0" width="0" height="0" style="display:none"/>')
+    parts.append('<rect id="hl" class="row-hl" x="0" y="0" width="0" height="0" style="display:none"/>')
     for t in tracks:
         y = TOP + row_of[t.id] * ROW
         color = LABEL_COLORS.get(t.label, "#888")

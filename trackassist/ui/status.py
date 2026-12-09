@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..cli import EXPORT_NAME, _p, clip_dir
 from ..eval.timesheet import CONDITIONS, read_timesheet
+from .plan import allowed_conditions
 from .timer import CLIP_RE
 
 STEPS = [
@@ -21,6 +22,7 @@ STEPS = [
     ("refine", "Dọn dẹp", "pre.json"),
     ("qc", "QC", "review.csv"),
 ]
+MEASURED_PREFIX = ("C", "K")
 OPENABLE = ["timeline.html", "viz_pre.mp4", "viz_raw.mp4", "viz_cleaned.mp4", "review.csv"]
 
 _cache: dict[Path, tuple[float, object]] = {}
@@ -115,13 +117,14 @@ def clip_status(cfg: dict, cid: str, meta: dict | None, plan: list[dict], export
         "meta": meta,
         "source": source,
         "user": cid.startswith("U"),
+        "conds": allowed_conditions(cid),
         "cvat": [
-            {"name": k, "url": v.get("url"), "condition": v.get("condition"), "person": v.get("person")}
+            {"name": k, "url": v.get("url"), "condition": v.get("condition")}
             for k, v in sorted(tasks.items())
         ],
         "steps": steps,
         "files": [f for f in OPENABLE if (out / f).is_file()],
-        "plan": [{"dieu_kien": p["dieu_kien"], "nguoi": p["nguoi"]} for p in plan if p["clip_id"] == cid],
+        "plan": [{"dieu_kien": c} for c in dict.fromkeys(p["dieu_kien"] for p in plan if p["clip_id"] == cid)],
         "exports": [e for e in exports if e["clip_id"] == cid],
         "sessions": [s for s in sessions if s["clip_id"] == cid],
     }
@@ -134,7 +137,13 @@ def overview(cfg: dict) -> dict:
     ids = [r["clip_id"] for r in clips_rows]
     runs = _p(cfg, "runs")
     if runs.is_dir():
-        ids += sorted(d.name for d in runs.iterdir() if d.is_dir() and CLIP_RE.match(d.name) and d.name not in meta)
+        # Thư mục khác trong runs/ (U.., T.., S..) cũng hiện; clip đo C/K chỉ hiện khi có trong danh sách clip
+        # của cấu hình đang dùng, để cấu hình luyện tập không đụng được tới clip đo.
+        ids += sorted(
+            d.name
+            for d in runs.iterdir()
+            if d.is_dir() and CLIP_RE.match(d.name) and d.name not in meta and not (meta and d.name[:1] in MEASURED_PREFIX)
+        )
 
     exports = []
     exp_dir = _p(cfg, "exports")
@@ -142,21 +151,20 @@ def overview(cfg: dict) -> dict:
         for p in sorted(exp_dir.glob("*.zip")):
             m = EXPORT_NAME.match(p.stem)
             if m:
-                exports.append({"clip_id": m["clip"], "dieu_kien": m["cond"], "nguoi": m["person"], "file": p.name})
+                exports.append({"clip_id": m["clip"], "dieu_kien": m["cond"], "file": p.name})
 
     sessions, problems = [], []
     ts = _p(cfg, "timesheet")
     if ts.is_file():
         found, problems = read_timesheet(ts)
-        sessions = [{"clip_id": s.clip_id, "nguoi": s.nguoi, "dieu_kien": s.dieu_kien, "minutes": s.minutes, "xong": s.xong} for s in found]
+        sessions = [{"clip_id": s.clip_id, "dieu_kien": s.dieu_kien, "minutes": s.minutes, "xong": s.xong} for s in found]
 
     data_root = os.environ.get("DATA_ROOT") or ""
     labels = Path(data_root) / "labels" / "box_track_20" / cfg["data"]["split"] if data_root else None
-    people = sorted({p["nguoi"] for p in plan}) or ["TV1", "TV2", "TV3"]
     return {
         "clips": [clip_status(cfg, cid, meta.get(cid), plan, exports, sessions) for cid in ids],
-        "plan": plan,
-        "people": people,
+        # Bảng phân công = danh sách phiên (clip + điều kiện); cột người của file cũ bị bỏ qua.
+        "plan": [{"clip_id": k[0], "dieu_kien": k[1]} for k in dict.fromkeys((p["clip_id"], p["dieu_kien"]) for p in plan)],
         "conditions": sorted(CONDITIONS),
         "timesheet_problems": problems,
         "data_root": {"path": data_root, "ok": bool(labels and labels.is_dir())},
