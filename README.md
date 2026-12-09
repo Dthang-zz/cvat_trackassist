@@ -61,7 +61,7 @@ trackassist ui            # mở http://127.0.0.1:8765 (chỉ máy mình truy c�
 
 ## Extension trình duyệt (đang thử, chưa dùng cho phiên đo)
 
-Thư mục [`extension/`](extension/) là extension Chrome/Edge: bảng nổi trên trang job CVAT để bấm giờ và xem chỗ QC của bản nháp mà không rời CVAT. Cần `trackassist ui` đang chạy. Cách cài, cách dùng và luật dùng xem [`extension/README.md`](extension/README.md). Tới hết phiên đo cuối (M3, 20/12), extension không chạy trên clip đo C/K (`ui.extension_thu: true` trong `configs/default.yaml`).
+Thư mục [`extension/`](extension/) là extension Chrome/Edge: bảng nổi trên trang job CVAT để bấm giờ và xem chỗ QC của bản nháp mà không rời CVAT. Cần `trackassist ui` đang chạy. Cách cài, cách dùng và luật dùng xem [`extension/README.md`](extension/README.md). Từ 09/12/2026 extension chạy cả trên clip đo (`ui.extension_thu: false` trong `configs/default.yaml`; đặt `true` để chặn lại).
 
 ## Lệnh
 

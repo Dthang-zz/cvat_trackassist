@@ -120,6 +120,22 @@
   }
 
   const clockEls = new Set();
+  const liveEls = new Set(); // [phần tử, hàm cập nhật]: các ô thời gian đổi mỗi giây
+
+  function liveEl(el, fn) {
+    liveEls.add([el, fn]);
+    return el;
+  }
+
+  function pauseSeconds() {
+    const t = S.timer;
+    if (!t?.active) return 0;
+    const extra = t.paused ? (Date.now() - S.timerAt) / 1000 : 0;
+    return (t.pause_seconds || 0) + extra;
+  }
+
+  const hms = (s) => String(s || "").slice(11, 19) || "—"; // "2026-12-09 20:08:15" → "20:08:15"
+  const nowHms = () => new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
   function workSeconds() {
     const t = S.timer;
@@ -153,7 +169,7 @@
       S.jobId, S.info, S.infoError, S.busy, S.error, S.stopForm, S.lastStop, S.syncJob?.status, S.jumpFail,
       S.result, S.resultError, S.hist,
       [...S.seen], S.hideSeen, S.collapsed,
-      t ? [t.active, t.clip_id, t.dieu_kien, t.paused] : null,
+      t ? [t.active, t.clip_id, t.dieu_kien, t.paused, t.bat_dau, t.n_pauses, t.lan] : null,
     ]);
   }
 
@@ -168,6 +184,7 @@
     if (!force && sig === lastSig) return;
     lastSig = sig;
     clockEls.clear();
+    liveEls.clear();
     const small = S.collapsed || S.infoError === "notours";
     panel.replaceChildren(header(), ...(small ? [] : body()));
     panel.classList.toggle("collapsed", small);
@@ -177,7 +194,13 @@
   function header() {
     const i = S.info;
     const live = S.timer?.active;
-    const clock = live && mine() ? h("span", { class: `pill clock${S.timer.paused ? " paused" : ""}` }) : null;
+    const other = live && !mine();
+    const clock = live
+      ? h("span", {
+          class: `pill clock${S.timer.paused ? " paused" : ""}${other ? " other" : ""}`,
+          title: other ? `Đang bấm giờ ${S.timer.clip_id} · ${COND[S.timer.dieu_kien] || S.timer.dieu_kien} ở job khác` : "Giờ làm của phiên này",
+        })
+      : null;
     if (clock) clockEls.add(clock);
     return h(
       "header",
@@ -218,7 +241,7 @@
     const i = S.info;
     if (!i.extension_allowed) {
       return [
-        note(`${i.clip_id} là clip đo. Extension tạm tắt trên clip đo tới hết giai đoạn thí nghiệm.`, "warn"),
+        note(`${i.clip_id} là clip đo và máy chủ đang chặn extension trên clip đo (ui.extension_thu: true trong cấu hình). Đặt false rồi chạy lại trackassist ui để dùng.`, "warn"),
         h("p", { class: "hint", text: "Bấm giờ và xem chỗ QC trên trang trackassist ui như quy trình đã chốt." }),
         h("div", { class: "row" }, button("Mở trackassist ui", () => openUi("timer"))),
       ];
@@ -266,6 +289,11 @@
     if (!mine()) {
       box.append(
         note(`Đang bấm giờ phiên ${t.clip_id} · ${COND[t.dieu_kien] || t.dieu_kien} ở job khác. Kết thúc phiên đó trước.`, "warn"),
+        (() => {
+          const c = h("b", { class: "num" });
+          clockEls.add(c);
+          return h("p", { class: "hint" }, `Phiên đó bắt đầu ${hms(t.bat_dau)}, đã làm `, c, t.paused ? " (đang nghỉ)." : ".");
+        })(),
         h("div", { class: "row" }, button("Mở tab Bấm giờ", () => openUi("timer"))),
       );
       return box;
@@ -274,6 +302,7 @@
     clockEls.add(big);
     box.append(
       big,
+      timeDetails(),
       h("p", { class: "hint", text: `${t.lan > 1 ? `Lần sửa thứ ${t.lan}, giờ cộng dồn. ` : ""}${t.paused ? "Đang nghỉ, không tính giờ." : "Đang tính giờ làm."} Tối đa ${t.limit_minutes || 60} phút một phiên.` }),
     );
     if (S.stopForm) {
@@ -295,6 +324,40 @@
       ),
     );
     return box;
+  }
+
+  // Thanh tiến độ tới giới hạn phút và bảng giờ: bắt đầu, nghỉ, còn lại, giờ hiện tại.
+  function timeDetails() {
+    const t = S.timer, limit = (t.limit_minutes || 60) * 60;
+    const bar = liveEl(h("div", { class: "tbar", role: "progressbar", "aria-label": "Giờ làm so với giới hạn" }, h("i")), (el) => {
+      const p = workSeconds() / limit;
+      el.firstChild.style.width = `${Math.min(1, p) * 100}%`;
+      el.classList.toggle("near", p >= 0.8 && p < 1);
+      el.classList.toggle("over", p >= 1);
+      el.setAttribute("aria-valuenow", String(Math.round(p * 100)));
+    });
+    const dd = (fn) => liveEl(h("dd"), fn);
+    return h(
+      "div",
+      { class: "times" },
+      bar,
+      h(
+        "dl",
+        { class: "tgrid" },
+        h("dt", { text: t.lan > 1 ? "Bắt đầu lần này" : "Bắt đầu" }),
+        h("dd", { text: hms(t.bat_dau) }),
+        h("dt", { text: "Bây giờ" }),
+        dd((el) => (el.textContent = nowHms())),
+        h("dt", { text: "Nghỉ" }),
+        dd((el) => (el.textContent = `${fmt(pauseSeconds())}${t.n_pauses ? ` · ${t.n_pauses} lần` : ""}`)),
+        h("dt", { text: "Còn lại" }),
+        dd((el) => {
+          const left = limit - workSeconds();
+          el.textContent = left >= 0 ? `${fmt(left)} / ${t.limit_minutes || 60}'` : `quá ${fmt(-left)}`;
+          el.classList.toggle("bad", left < 0);
+        }),
+      ),
+    );
   }
 
   function stopForm() {
@@ -606,6 +669,7 @@
       el.textContent = fmt(sec);
       el.classList.toggle("over", !!over);
     }
+    for (const [el, fn] of liveEls) fn(el);
     // Tô các chỗ QC nằm ở frame CVAT đang mở.
     const cur = currentFrame();
     for (const li of panel.querySelectorAll("li[data-f0]")) {
