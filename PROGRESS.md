@@ -1,17 +1,18 @@
 # Tiến độ dự án `trackassist` (N1-02A)
 
-> **Cập nhật:** 07/12/2026 *(lần trước: 05/12/2026)*
+> **Cập nhật:** 09/12/2026 *(lần trước: 07/12/2026)*
 
-Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip, kết quả thử nghiệm và các việc còn lại trước khi chạy thí nghiệm baseline/pilot (dự kiến từ 07/12).
+Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip, kết quả thử nghiệm và các việc còn lại trước khi chạy thí nghiệm baseline/pilot. Lịch theo kế hoạch 2 tuần: M1 08/12, M2 12/12, M3 17/12, nộp 19/12.
 
 ---
 
-## 0. Tóm tắt nhanh (07/12/2026)
+## 0. Tóm tắt nhanh (09/12/2026)
 
-- **Không có tiến triển mới kể từ 05/12:** không có commit mới (HEAD vẫn `8470271` trên nhánh `w1-12-web-ui`, cây làm việc sạch); `results/`, `configs/`, `guideline/`, `exports/`, `logs/timesheet.csv` không đổi. Chỉ `runs/demo/` được sinh lại (05/12 22:19) do chạy test.
-- **Trong ngày 07/12 đã xong:** chạy đủ `sweep` 486 tổ hợp (gồm `tracker.*`) và chốt [`configs/final.yaml`](configs/final.yaml) theo luật `est_total` thấp nhất; chạy lại `T01`–`T02` và tạo bản nháp `pre.xml` cho `C01`–`C06` ([`report/W3-01_sweep_T01_T02.md`](report/W3-01_sweep_T01_T02.md)).
-- **Còn trễ lịch:** hôm nay (07/12) là ngày dự kiến bắt đầu `baseline`; còn chặn bởi (1) gắn tag `v0.9-pilot` (nên gộp nhánh vào `main` trước), (2) hiệu chuẩn `C00` và Guideline v1 (cần cả 3 người). Chưa phiên gán nào được bấm giờ.
-- **Nhánh chưa gộp:** `origin/main` mới đến `e96f5af`; 4 commit (`b2cd882` → `8470271`) chỉ nằm trên `w1-12-web-ui`. Chưa có tag nào.
+- **Guideline v1 đã chốt (09/12):** người lái và xe hai bánh là 2 track riêng; box chỉ bao phần nhìn thấy (cả khi bị che lẫn bị cắt ở mép ảnh). Xem [`guideline/GUIDELINE_TRACK.md`](guideline/GUIDELINE_TRACK.md) và [`guideline/ca_kho.md`](guideline/ca_kho.md). Chốt trước buổi hiệu chuẩn `C00`; buổi `C00` vẫn làm để cả nhóm gán thử theo v1.
+- **08/12:** extension Chrome/Edge cho CVAT (E-01…E-08) trên nhánh `ext-mvp` (tách từ `ext-main`), chưa push; còn E-09 (người thử bấm giờ trên CVAT thật). Không dùng extension trong phiên đo `C`/`K`.
+- **Trễ mốc M1 (08/12):** chưa chạy `cvat roundtrip` trên `T01`. Mốc M2 (12/12) còn chặn bởi gộp nhánh + tag `v0.9-pilot` và 6 phiên baseline (cần cả 3 người). Chưa phiên đo nào được bấm giờ: `logs/timesheet.csv` mới có dòng tiêu đề, `exports/` trống.
+- **Nhánh chưa gộp:** `origin/main` vẫn ở `e96f5af`; nhánh `w1-12-web-ui` có các commit từ `dca9196` trở đi chưa push. Chưa có tag nào.
+- **Kiểm thử:** `pytest -q` trên `ext-mvp` ngày 09/12: `68 passed`.
 - **Lưu ý `C01`:** với `final.yaml` bản nháp chỉ còn 1/14 track (MOTA 0.29 → 0.12) vì track raw rất ngắn bị `min_len=8` lọc; không chỉnh cấu hình theo clip đo, chỉ ghi lại để giải thích khi phân tích.
 
 ---
@@ -31,7 +32,7 @@ Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip,
 | **W3-01** Dò tham số (`sweep`) trên `T01`–`T02` | Xong (07/12) | Đủ 486 tổ hợp, chạy lại tracker 6 cấu hình/clip; tracker mặc định vẫn tốt nhất ([`report/W3-01_sweep_T01_T02.md`](report/W3-01_sweep_T01_T02.md)) |
 | **W3-02** Chốt [`configs/final.yaml`](configs/final.yaml) (`v0.9-pilot`) | Xong cấu hình, còn gắn tag | `refine.filter.min_len=8`, `min_score=0.15`, `stitch.max_center_dist=0.0`; TB `T01`–`T02`: est 108, IDSW 1.5, MOTA 0.361, IDF1 0.592. Chưa gắn tag `v0.9-pilot` |
 | **Bản nháp tập đo `C01`–`C06`** | Xong (07/12) | `track → refine → qc → eval --machine` với `final.yaml`; `pre.xml`, `review.csv`, `timeline.html` trong `runs/C0x/`, số đo máy trong [`results/machine.csv`](results/machine.csv) |
-| **W1-11** Hiệu chuẩn `C00` & chốt Guideline v1 | Chưa xong | `C00` mới xong `prepare`; [`guideline/GUIDELINE_TRACK.md`](guideline/GUIDELINE_TRACK.md) vẫn là `v0`; [`guideline/ca_kho.md`](guideline/ca_kho.md) còn 2 câu chưa chốt Quyết định |
+| **W1-11** Hiệu chuẩn `C00` & chốt Guideline v1 | Guideline v1 xong (09/12), `C00` chưa gán | [`guideline/GUIDELINE_TRACK.md`](guideline/GUIDELINE_TRACK.md) là `v1`; 2 ca khó trong [`guideline/ca_kho.md`](guideline/ca_kho.md) đã chốt. `C00` mới xong `prepare` |
 | **Thí nghiệm đo** (`baseline`, `pilot`, `doi_chung`) | Chưa bắt đầu | `exports/` trống; [`logs/timesheet.csv`](logs/timesheet.csv) mới có dòng tiêu đề; [`report/results.md`](report/results.md) đang ở `0 cặp clip` |
 
 ---
@@ -65,7 +66,7 @@ Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip,
 
 ## 4. Checklist việc tiếp theo
 
-> Thứ tự ưu tiên còn lại: gộp nhánh + tag `v0.9-pilot` → hiệu chuẩn `C00` & Guideline v1 → `baseline`. Nên gộp `w1-12-web-ui` vào `main` trước khi gắn tag `v0.9-pilot`.
+> Thứ tự ưu tiên còn lại: gộp nhánh + tag `v0.9-pilot` → roundtrip `T01` → gán thử `C00` theo guideline v1 → 6 phiên `baseline` trước 12/12. Nên gộp `w1-12-web-ui` vào `main` trước khi gắn tag `v0.9-pilot`.
 
 - [x] **Chạy full `W3-01`** (07/12, 486 tổ hợp).
 - [x] **Chốt [`configs/final.yaml`](configs/final.yaml) (`W3-02`)** và chạy lại `T01`, `T02` với `--config configs/final.yaml` (07/12).
@@ -74,9 +75,8 @@ Tài liệu tổng hợp trạng thái thực tế của tool, dữ liệu clip,
   ```bash
   trackassist cvat roundtrip --clip T01
   ```
-- [ ] **Buổi hiệu chuẩn `C00` (`W1-11`):**
-  - Xem `runs/T01/viz_gt.mp4` và `runs/T02/viz_gt.mp4` để chốt 2 mục trong [`guideline/ca_kho.md`](guideline/ca_kho.md) (`rider + xe hai bánh` là 2 track riêng; box khi `occluded` thu gọn theo phần thấy).
-  - Đẩy `C00` lên CVAT (`--condition hieu_chuan`, một task chung vì tool không còn tách theo người), cả nhóm gán thử (bấm giờ trên UI), kéo về so sánh và chốt [`guideline/GUIDELINE_TRACK.md`](guideline/GUIDELINE_TRACK.md) thành **v1**.
+- [x] **Chốt guideline v1** (09/12): 2 ca khó trong [`guideline/ca_kho.md`](guideline/ca_kho.md) — `rider` + xe hai bánh là 2 track riêng; box chỉ bao phần nhìn thấy.
+- [ ] **Buổi hiệu chuẩn `C00` (`W1-11`):** đẩy `C00` lên CVAT (`--condition hieu_chuan`, một task chung vì tool không còn tách theo người), cả nhóm gán thử theo guideline v1 (bấm giờ trên UI), kéo về so sánh. Nếu phải sửa luật thì sửa **trước** phiên baseline đầu tiên.
 - [x] **Chuẩn bị bản nháp cho tập đo `C01`–`C06`** (07/12):
   ```bash
   trackassist --config configs/final.yaml track C01 C02 C03 C04 C05 C06

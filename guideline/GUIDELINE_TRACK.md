@@ -1,7 +1,6 @@
-# Guideline gán track (N1-02A) — v0
+# Guideline gán track (N1-02A) — v1
 
-> **Trạng thái: v0.** Nhóm chốt thành v1 sau clip hiệu chuẩn C00 (W1-11, 06/12) và **không đổi luật trong lúc đang đo**.
-> Khi chốt v1: đổi dòng trên thành `v1 — chốt ngày …`, ghi các ca khó đã quyết vào [`ca_kho.md`](ca_kho.md).
+> **Trạng thái: v1 — chốt ngày 09/12/2026.** **Không đổi luật trong lúc đang đo** (baseline, pilot, đối chứng). Ca khó đã quyết ghi ở [`ca_kho.md`](ca_kho.md).
 
 Guideline bám theo cách GT BDD100K MOT 2020 được gán, để khi so với GT thì con số mới có ý nghĩa.
 
@@ -20,11 +19,11 @@ Guideline bám theo cách GT BDD100K MOT 2020 được gán, để khi so với 
 | `bicycle` | Xe đạp (phần xe) |
 
 - Không gán lớp `train` (bỏ qua cả khi chấm).
-- Người và xe hai bánh: **[cần kiểm trên GT trước buổi C00]** GT BDD100K gán người lái và xe thành hai track riêng (`rider` + `bicycle`/`motorcycle`) hay một track. Ghi kết quả kiểm vào `ca_kho.md`.
+- Người và xe hai bánh: gán **hai track riêng**, mỗi track một ID: `rider` cho người, `bicycle`/`motorcycle` cho xe (khớp GT BDD100K; ca khó #1). Box `rider` bao người, box xe bao xe; hai box được phép chồng lên nhau.
 
 ## 2. Box
 
-- Vẽ giống cách GT BDD100K vẽ. Trước buổi C00, mỗi người xem 5–10 ví dụ GT, nhất là **vật bị che** và **vật bị cắt ở mép ảnh**. Ghi lại GT dùng box phần nhìn thấy hay box ước lượng toàn vật.
+- **Chỉ vẽ box bao phần nhìn thấy** của vật, không ước lượng phần bị che hay phần nằm ngoài khung (ca khó #2). Áp dụng cho cả **vật bị che** và **vật bị cắt ở mép ảnh**: box co lại theo phần thấy được.
 - **Cỡ tối thiểu:** box cao dưới **15 px** thì không gán. Khi chấm cũng bỏ GT dưới ngưỡng này.
 
 ## 3. Cờ
