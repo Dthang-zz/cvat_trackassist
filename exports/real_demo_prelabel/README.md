@@ -4,4 +4,4 @@ Generated from the repository's real BDD100K MOT 2020 validation clips C02, C04,
 
 `summary.csv` reports machine prelabel quality against local ground truth. It is a pre-edit measurement, not a human-reviewed pilot result. `qc_review_items` counts candidates that should be reviewed before using the labels as final annotations.
 
-CVAT sync could not be completed from this workspace because the configured CVAT token was rejected (HTTP 401). These archives are ready for local review/import; they do not represent a successful export from the live CVAT server.
+The live CVAT pilot tasks 102 (C02), 104 (C04), and 105 (C05) were later updated from local GT and verified by exporting their annotations from CVAT. That current CVAT state is a GT-aligned reference, not an independent tool or human result. The ZIP files in this folder remain the original machine pre-label snapshots; they exclude source images and ground truth.
