@@ -33,6 +33,9 @@ const S = {
   job: null,
   jobPoll: null,
   cvatOpen: new Set(),
+  viewOpen: new Set(), // clip đang mở hàng "Xem"
+  stepsOpen: new Set(), // clip đã xong nhưng đang mở lại dải các bước
+  jobOpen: false, // log của việc đang chạy: đóng sẵn, tự mở khi lỗi
   planOpen: null, // clip đang mở ô "Tạo phiên"
   timer: null,
   timerAt: 0,
@@ -103,13 +106,13 @@ function renderEnv(cvat) {
   const ov = S.ov;
   if (!ov) return;
   const data = ov.data_root.ok
-    ? `<span class="ok">Dữ liệu BDD100K: ${esc(ov.data_root.path)}</span>`
+    ? `<span class="ok" title="${esc(ov.data_root.path)}">Có dữ liệu BDD100K</span>`
     : `<span class="bad">Chưa thấy nhãn BDD100K${ov.data_root.path ? ` trong ${esc(ov.data_root.path)}` : ""}. Khai báo DATA_ROOT trong file .env.</span>`;
   let cv = `<span>CVAT: đang kiểm…</span>`;
   if (cvat) {
     cv = cvat.ok
-      ? `<span class="ok">CVAT ${esc(cvat.version || "")} đang chạy ở ${esc(cvat.host)}</span>`
-      : `<span class="bad">Không kết nối được CVAT ở ${esc(cvat.host)}. Bật Docker Desktop rồi chạy <code>docker compose up -d</code> trong thư mục cvat.</span> <button id="cvat-retry">Kiểm lại</button>`;
+      ? `<span class="ok" title="CVAT ${esc(cvat.version || "")} ở ${esc(cvat.host)}">CVAT đang chạy</span>`
+      : `<span class="bad">Không kết nối được CVAT ở ${esc(cvat.host)}. Bật Docker Desktop rồi chạy <code>docker compose up -d</code> trong thư mục cvat.</span> <button class="btn small" id="cvat-retry">Kiểm lại</button>`;
   }
   $("#env").innerHTML = data + cv;
 }
@@ -121,23 +124,47 @@ async function pingCvat() {
 }
 
 // ------------------------------------------------------------------ bảng clip
-function sessionChips(c) {
-  const seen = new Set();
-  const items = [];
-  const add = (cond) => {
-    if (seen.has(cond)) return;
-    seen.add(cond);
+// Phiên đã có số liệu (ghi giờ hoặc đã kéo về). Bản nháp tự do không bấm giờ nên luôn xem ở Kết quả.
+const sessionStarted = (c, cond) => cond === "nhap" || c.sessions.some((s) => s.dieu_kien === cond) || c.exports.some((e) => e.dieu_kien === cond);
+
+// Mở tab Bấm giờ với phiên này được chọn sẵn.
+function openTimer(clip, cond) {
+  const t = S.timer;
+  if (t && t.active) {
+    if (t.clip_id !== clip || t.dieu_kien !== cond) toast(`Đang bấm giờ ${t.clip_id} ${COND[t.dieu_kien]}. Kết thúc phiên đó trước.`, "err");
+  } else {
+    pickSession(clip, cond);
+  }
+  setTab("timer");
+  window.scrollTo(0, 0);
+}
+
+// Đổi sang phiên khác thì hai ô xác nhận phải tích lại.
+function pickSession(clip, cond) {
+  const same = S.pick.clip === clip && S.pick.cond === cond;
+  S.pick = { clip, cond, ready: same && S.pick.ready, blind: same && S.pick.blind };
+}
+
+// Cột phiên của bảng: Gán tay, Sửa nháp luôn có; điều kiện khác chỉ hiện khi có clip dùng tới.
+function condCols() {
+  const used = new Set(["baseline", "pilot"]);
+  for (const c of S.ov.clips) for (const x of [...c.plan, ...c.sessions, ...c.exports]) used.add(x.dieu_kien);
+  return [...COND_ORDER, "nhap"].filter((k) => used.has(k));
+}
+
+function sessionCells(c) {
+  const cols = condCols();
+  const has = (cond) => [...c.plan, ...c.sessions, ...c.exports].some((x) => x.dieu_kien === cond);
+  const empty = cols.findIndex((k) => !has(k));
+  const at = empty < 0 ? cols.length - 1 : empty; // "+ Tạo phiên" nằm ở ô đầu tiên còn trống
+  return cols.map((cond, i) => {
     const s = c.sessions.find((x) => x.dieu_kien === cond);
     const e = c.exports.find((x) => x.dieu_kien === cond);
-    const tip = [s ? `timesheet: ${fmtMin(s.minutes)}${s.xong ? "" : " (chưa xong)"}` : "chưa có dòng timesheet", e ? `export: ${e.file}` : "chưa có export"].join("; ");
-    items.push({ cond, html: `<button type="button" class="chip" data-act="result" data-key="${esc(`${c.clip_id}|${cond}`)}" title="${esc(tip)}. Bấm để xem kết quả.">${esc(COND[cond] || cond)}${s ? ` <b>${esc(fmtMin(s.minutes))}</b>` : ""}${e ? ` <span class="ok" aria-label="đã có export">✓</span>` : ""}</button>` });
-  };
-  c.plan.forEach((p) => add(p.dieu_kien));
-  c.sessions.forEach((s) => add(s.dieu_kien));
-  c.exports.forEach((e) => add(e.dieu_kien));
-  items.sort((a, b) => COND_ORDER.indexOf(a.cond) - COND_ORDER.indexOf(b.cond));
-  const list = items.length ? `<div class="chips">${items.map((i) => i.html).join("")}</div>` : `<span class="clip-meta">Chưa có phiên</span>`;
-  return list + planEditor(c);
+    const text = s ? `<b>${esc(fmtMin(s.minutes))}</b>${e ? ` <span class="ok" aria-label="đã kéo về">✓</span>` : ""}` : e ? "Đã kéo về" : "Chưa làm";
+    const tip = sessionStarted(c, cond) ? "Xem kết quả" : "Mở Bấm giờ với phiên này";
+    const cell = has(cond) ? `<button type="button" class="btn small cell ${s || e ? "" : "todo"}" data-act="result" data-key="${esc(`${c.clip_id}|${cond}`)}" title="${esc(`${c.clip_id} ${COND[cond]}: ${tip}`)}">${text}</button>` : "";
+    return `<td>${cell}${i === at ? planEditor(c) : ""}</td>`;
+  }).join("");
 }
 
 // Ô "Tạo phiên": thêm một phiên (clip + điều kiện) vào bảng phân công để nó hiện ở màn Bấm giờ.
@@ -145,7 +172,7 @@ function planEditor(c) {
   const planned = new Set(c.plan.map((p) => p.dieu_kien));
   const free = c.conds.filter((k) => !planned.has(k));
   if (S.planOpen !== c.clip_id) {
-    return free.length ? `<button type="button" class="btn quiet plan-add" data-act="plan-open">+ Tạo phiên</button>` : "";
+    return free.length ? `<button type="button" class="btn small" data-act="plan-open">+ Tạo phiên</button>` : "";
   }
   const logged = new Set([...c.sessions.map((s) => s.dieu_kien)]);
   const removable = c.plan.filter((p) => !logged.has(p.dieu_kien));
@@ -153,8 +180,8 @@ function planEditor(c) {
     ${free.length ? `<label class="field">Phiên mới<select data-role="plan-cond">${free.map((k) => `<option value="${k}">${COND[k]}</option>`).join("")}</select></label>
     <button type="button" class="btn primary" data-act="plan-add">Tạo phiên</button>` : ""}
     <button type="button" class="btn quiet" data-act="plan-close">Đóng</button>
-    ${removable.length ? `<p class="note">Bỏ phiên chưa làm: ${removable.map((p) => `<button type="button" class="linkish" data-act="plan-remove" data-cond="${p.dieu_kien}">${COND[p.dieu_kien]} ×</button>`).join(" ")}</p>` : ""}
-    ${c.user ? `<p class="note">Clip tự thêm không có GT: phiên chỉ đo thời gian và số thao tác, không có MOTA.</p>` : ""}
+    ${removable.length ? `<p class="note">Bỏ phiên chưa làm: ${removable.map((p) => `<button type="button" class="btn small danger" data-act="plan-remove" data-cond="${p.dieu_kien}">${COND[p.dieu_kien]} ×</button>`).join(" ")}</p>` : ""}
+    ${c.user ? `<p class="note">Không có GT nên không có MOTA.</p>` : ""}
   </div>`;
 }
 
@@ -164,15 +191,13 @@ function clipMeta(c) {
     const what = src.kind === "video"
       ? `giây ${src.start_s}–${Math.round((src.start_s + src.duration_s) * 10) / 10}, ${src.fps} ảnh/giây`
       : `${src.frames} ảnh${/\.zip$/i.test(src.source || "") ? " từ file zip" : ""}`;
-    return `<b>${esc(src.name)}</b><br><span title="${esc(src.source)}">${esc(src.source)}</span><br>${esc(what)}`;
+    return `<span title="${esc(`${src.source}\n${what}`)}">${esc(src.name)}</span>`;
   }
   if (!c.meta) return "ngoài clips.csv";
   const m = c.meta;
-  const vid = m.video_id && m.video_id.length > 17 ? `${m.video_id.slice(0, 17)}…` : m.video_id;
-  const parts = [`<span title="${esc(m.video_id)}">${esc(vid)}</span>`, `frame ${esc(m.frame_start)}–${esc(m.frame_end)}`];
-  if (m.n_tracks_gt) parts.push(`${esc(m.n_tracks_gt)} track GT`);
-  if (m.time_of_day || m.scene) parts.push(esc([m.time_of_day, m.scene].filter(Boolean).join(", ")));
-  return parts.join("<br>");
+  const where = [m.time_of_day, m.scene].filter((x) => x && x !== "?").join(", ");
+  const tip = [`Video ${m.video_id}`, `Frame ${m.frame_start}–${m.frame_end}`, where].filter(Boolean).join("\n");
+  return `<span title="${esc(tip)}">${m.n_tracks_gt ? `${esc(m.n_tracks_gt)} track GT` : `frame ${esc(m.frame_start)}–${esc(m.frame_end)}`}</span>`;
 }
 
 function clipRow(c, job) {
@@ -182,46 +207,51 @@ function clipRow(c, job) {
   const segs = c.steps.map((s) => `
     <div class="stage">
       <button class="seg ${s.state}${s.key === runStep ? " running" : ""}" data-act="step" data-step="${s.key}" data-state="${s.state}" ${dis}
-        title="${esc(s.label)}: ${esc(STATE_TEXT[s.state])}${s.detail ? ` (${esc(s.detail)})` : ""}">${esc(s.label)}</button>
-      <div class="seg-detail ${s.state === "stale" ? "stale" : ""}">${esc(s.state === "stale" ? "cũ, cần chạy lại" : s.detail)}</div>
+        title="${esc(s.label)}: ${esc(STATE_TEXT[s.state])}${s.detail ? `, ${esc(s.detail)}` : ""}. Bấm để chạy bước này.">${esc(s.label)}</button>
+      <div class="seg-detail ${s.state === "stale" ? "stale" : ""}">${esc(s.state === "stale" ? "cũ, cần chạy lại" : (s.detail || "").split(", ")[0])}</div>
     </div>`).join("");
   const has = (f) => c.files.includes(f);
   const done = (k) => c.steps.find((s) => s.key === k).state !== "missing";
   const links = [];
-  if (has("timeline.html")) links.push(`<a href="/files/${c.clip_id}/timeline.html" target="_blank" rel="noopener">Timeline</a>`);
-  if (has("viz_pre.mp4")) links.push(`<a href="/files/${c.clip_id}/viz_pre.mp4" target="_blank" rel="noopener">Video bản nháp</a>`);
-  else if (done("refine")) links.push(`<button class="btn" data-act="viz" data-stage="pre" ${dis}>Vẽ video bản nháp</button>`);
-  if (has("viz_raw.mp4")) links.push(`<a href="/files/${c.clip_id}/viz_raw.mp4" target="_blank" rel="noopener">Video track thô</a>`);
-  else if (done("track")) links.push(`<button class="btn" data-act="viz" data-stage="raw" ${dis}>Vẽ video track thô</button>`);
-  if (has("review.csv")) links.push(`<a href="/files/${c.clip_id}/review.csv" target="_blank" rel="noopener">review.csv</a>`);
+  if (has("timeline.html")) links.push(`<a class="btn small" href="/files/${c.clip_id}/timeline.html" target="_blank" rel="noopener">Timeline</a>`);
+  if (has("viz_pre.mp4")) links.push(`<a class="btn small" href="/files/${c.clip_id}/viz_pre.mp4" target="_blank" rel="noopener">Video bản nháp</a>`);
+  else if (done("refine")) links.push(`<button class="btn small" data-act="viz" data-stage="pre" ${dis}>Vẽ video bản nháp</button>`);
+  if (has("viz_raw.mp4")) links.push(`<a class="btn small" href="/files/${c.clip_id}/viz_raw.mp4" target="_blank" rel="noopener">Video track thô</a>`);
+  else if (done("track")) links.push(`<button class="btn small" data-act="viz" data-stage="raw" ${dis}>Vẽ video track thô</button>`);
+  if (has("review.csv")) links.push(`<a class="btn small" href="/files/${c.clip_id}/review.csv" target="_blank" rel="noopener">review.csv</a>`);
   for (const t of c.cvat || []) {
-    if (t.url) links.push(`<a class="cvat-link" href="${esc(t.url)}" target="_blank" rel="noopener" title="${esc(t.name)}">CVAT: ${esc(COND[t.condition] || t.condition)} ↗</a>`);
+    if (t.url) links.push(`<a class="btn small" href="${esc(t.url)}" target="_blank" rel="noopener" title="${esc(t.name)}">CVAT: ${esc(COND[t.condition] || t.condition)}</a>`);
   }
-  if ((c.cvat || []).length || c.exports.length || c.sessions.length) links.push(`<button class="btn" data-act="result" data-clip-only="1">Xem kết quả ${esc(c.clip_id)}</button>`);
+  if ((c.cvat || []).length || c.exports.length || c.sessions.length) links.push(`<button class="btn small" data-act="result" data-clip-only="1">Xem kết quả</button>`);
   const pending = c.steps.some((s) => s.state !== "done");
   const open = S.cvatOpen.has(c.clip_id);
+  const view = S.viewOpen.has(c.clip_id) && links.length > 0;
+  const strip = pending || busy && job.clip === c.clip_id || S.stepsOpen.has(c.clip_id);
+  const toSee = (c.steps.find((s) => s.key === "qc").detail || "").split(", ")[0];
+  const cols = condCols().length + 3;
   let html = `<tr data-clip="${c.clip_id}">
     <td><div class="clip-id">${esc(c.clip_id)}</div><div class="clip-meta">${clipMeta(c)}</div></td>
-    <td>${sessionChips(c)}</td>
-    <td><div class="strip">${segs}</div></td>
-    <td><div class="links">${links.join("") || `<span class="clip-meta">Chưa có gì để xem</span>`}</div></td>
+    ${sessionCells(c)}
+    <td class="steps">${strip ? `<div class="strip">${segs}</div>` : ""}${pending ? "" : `<button type="button" class="btn small cell" data-act="steps" aria-expanded="${strip}">${strip ? "Thu gọn" : `<span class="ok">✓</span> Xong ${c.steps.length} bước${toSee ? `, ${esc(toSee)}` : ""}`}</button>`}</td>
     <td><div class="row-actions">
       ${pending ? `<button class="btn primary" data-act="rest" ${dis}>Chạy tiếp</button>` : ""}
+      ${links.length ? `<button class="btn" data-act="view" aria-expanded="${view}">Xem</button>` : ""}
       <button class="btn" data-act="cvat" aria-expanded="${open}">CVAT</button>
       ${c.user ? `<button class="btn quiet danger" data-act="delete" ${dis}>Xoá</button>` : ""}
     </div></td></tr>`;
-  if (open) html += cvatRow(c, dis);
+  if (view) html += `<tr class="sub" data-clip="${c.clip_id}"><td colspan="${cols}"><div class="links across">${links.join("")}</div></td></tr>`;
+  if (open) html += cvatRow(c, dis, cols);
   return html;
 }
 
-function cvatRow(c, dis) {
+function cvatRow(c, dis, cols) {
   const p = c.plan.find((x) => !c.sessions.some((s) => s.dieu_kien === x.dieu_kien)) || c.plan[0];
   const sel = S.cvatSel[c.clip_id] || {};
   const conds = /^[CK]/.test(c.clip_id) ? c.conds : [...c.conds, "nhap"];
   const cond = conds.includes(sel.cond) ? sel.cond : p ? p.dieu_kien : c.user ? "nhap" : "pilot";
   const hasPre = c.steps.find((s) => s.key === "refine").state !== "missing";
   const hasImages = c.steps.find((s) => s.key === "prepare").state !== "missing";
-  return `<tr class="sub" data-clip="${c.clip_id}"><td colspan="5">
+  return `<tr class="sub" data-clip="${c.clip_id}"><td colspan="${cols}">
     <div class="cvat-form">
       <label class="field">Điều kiện<select data-role="cond">${conds.map((k) => `<option value="${k}" ${k === cond ? "selected" : ""}>${COND[k]}</option>`).join("")}</select></label>
       <button class="btn primary" data-act="push" ${dis || (hasImages ? "" : "disabled")}>Đẩy lên CVAT</button>
@@ -232,23 +262,38 @@ function cvatRow(c, dis) {
 
 function cvatNote(cond, hasPre, hasImages) {
   if (!hasImages) return `<span class="warn">Chưa có ảnh: chạy bước Chuẩn bị trước.</span>`;
-  if (cond === "pilot") return hasPre ? "Tạo task N1-02A_&lt;clip&gt;_pilot kèm bản nháp pre.xml." : `<span class="warn">Phiên sửa nháp cần pre.xml: chạy Dọn dẹp trước.</span>`;
-  if (cond === "nhap") return hasPre ? "Tạo task N1-02A_&lt;clip&gt;_nhap kèm bản nháp, không bấm giờ. Kéo về lưu trong runs/&lt;clip&gt;/, không vào exports/." : `<span class="warn">Cần bản nháp pre.xml: bấm Chạy tiếp trước.</span>`;
-  return "Tạo task trống N1-02A_&lt;clip&gt;_&lt;điều kiện&gt; (không kèm bản nháp). Kéo về lưu vào exports/&lt;clip&gt;_&lt;điều kiện&gt;.zip.";
+  if (cond === "pilot") return hasPre ? "Task có sẵn bản nháp." : `<span class="warn">Phiên sửa nháp cần pre.xml: chạy Dọn dẹp trước.</span>`;
+  if (cond === "nhap") return hasPre ? "Task có sẵn bản nháp, không bấm giờ." : `<span class="warn">Cần bản nháp pre.xml: bấm Chạy tiếp trước.</span>`;
+  return "Task trống, không có bản nháp.";
+}
+
+// Thứ tự dòng bảng Clip cố định (lưu trong trình duyệt): chạy bước nào cũng không làm dòng nhảy chỗ.
+// Clip mới xuất hiện: còn bước chưa chạy thì chèn lên đầu, đã xong hết thì thêm xuống cuối.
+function clipOrder(clips) {
+  let saved = [];
+  try { saved = JSON.parse(store.get("ta.clipOrder") || "[]"); } catch { saved = []; }
+  const byId = new Map(clips.map((c) => [c.clip_id, c]));
+  const kept = saved.filter((id) => byId.has(id));
+  const fresh = clips.filter((c) => !kept.includes(c.clip_id));
+  const unfinished = (c) => c.steps.some((s) => s.state !== "done");
+  const order = [...fresh.filter(unfinished).map((c) => c.clip_id), ...kept, ...fresh.filter((c) => !unfinished(c)).map((c) => c.clip_id)];
+  if (order.join() !== saved.join()) store.set("ta.clipOrder", JSON.stringify(order));
+  return order.map((id) => byId.get(id));
 }
 
 function renderClips() {
   const ov = S.ov;
   const body = $("#clip-rows");
   const job = ov.job;
+  $("#clip-head").innerHTML = `<tr><th>Clip</th>${condCols().map((k) => `<th>${COND[k]}</th>`).join("")}<th>Các bước của tool</th><th></th></tr>`;
   if (!ov.clips.length) {
     body.innerHTML = `<tr><td colspan="5" class="empty">Chưa có clip nào. Điền clips/clips.csv sau khi chọn clip (W1-09), rồi bấm Chuẩn bị ở từng dòng.</td></tr>`;
   } else {
-    body.innerHTML = ov.clips.map((c) => clipRow(c, job)).join("");
+    body.innerHTML = clipOrder(ov.clips).map((c) => clipRow(c, job)).join("");
   }
   const notDone = ov.clips.filter((c) => c.steps.some((s) => s.state !== "done")).length;
   $("#clips-hint").textContent = ov.has_clips_csv
-    ? `${ov.clips.length} clip, ${notDone} clip còn bước chưa chạy. Bấm vào một bước để chạy riêng bước đó.`
+    ? `${ov.clips.length} clip${notDone ? `, ${notDone} clip chưa chạy xong` : ""}`
     : "clips/clips.csv còn trống, nên bảng chỉ có các clip đã có thư mục trong runs/.";
   const busy = job && job.status === "running";
   for (const b of document.querySelectorAll("[data-global]")) b.disabled = busy;
@@ -280,7 +325,13 @@ $("#clip-rows").addEventListener("click", (ev) => {
   } else if (act === "viz") {
     run("viz", { clip, stage: btn.dataset.stage });
   } else if (act === "result") {
-    openResult(clip, btn.dataset.clipOnly ? null : btn.dataset.key);
+    const cond = btn.dataset.clipOnly ? null : btn.dataset.key.split("|")[1];
+    if (cond && !sessionStarted(S.ov.clips.find((x) => x.clip_id === clip), cond)) openTimer(clip, cond);
+    else openResult(clip, cond ? btn.dataset.key : null);
+  } else if (act === "view" || act === "steps") {
+    const set = act === "view" ? S.viewOpen : S.stepsOpen;
+    if (!set.delete(clip)) set.add(clip);
+    renderClips();
   } else if (act === "plan-open" || act === "plan-close") {
     S.planOpen = act === "plan-open" ? clip : null;
     renderClips();
@@ -386,7 +437,7 @@ function setAddFile(f) {
   $("#drop-main").textContent = f ? f.name : "Kéo thả file hoặc thư mục ảnh vào đây, hoặc bấm để chọn";
   $("#drop-sub").textContent = f
     ? `${fmtSize(f.size)}, ${kind === "video" ? "video" : "ảnh trong file .zip"}. Bấm để chọn file khác.`
-    : "Video .mp4, .mov, .avi, .mkv; file .zip ảnh; hoặc nhiều ảnh .jpg/.png (chọn nhiều bằng Ctrl+A)";
+    : "Video, file .zip ảnh, hoặc nhiều ảnh .jpg/.png";
   if (f && !$("#add-name").value.trim()) $("#add-name").value = f.name.replace(/\.[^.]+$/, "").slice(0, 80);
   syncAdd();
 }
@@ -572,13 +623,27 @@ dropZone.addEventListener("drop", async (e) => {
 for (const t of ["dragover", "drop"]) window.addEventListener(t, (e) => e.preventDefault());
 
 // ------------------------------------------------------------------ log việc
+const STEP_LABEL = { import: "Nhận dữ liệu", prepare: "Chuẩn bị", track: "Track", refine: "Dọn dẹp", qc: "QC", cvat: "CVAT", eval: "Chấm", viz: "Vẽ video", report: "Báo cáo" };
+let jobHide = null;
+
+// Đóng/mở log và chừa chỗ ở đáy trang để thanh không che dòng cuối.
+function layoutJob() {
+  const box = $("#job");
+  box.classList.toggle("collapsed", !S.jobOpen);
+  $("#job-toggle").textContent = S.jobOpen ? "Thu gọn log" : "Mở log";
+  $("#job-toggle").setAttribute("aria-expanded", String(S.jobOpen));
+  document.body.style.paddingBottom = box.hidden ? "" : `${box.offsetHeight + 16}px`;
+}
+
 function showJob(job) {
   const box = $("#job");
   box.hidden = false;
   const st = $("#job-state");
   st.textContent = { running: "đang chạy", ok: "xong", error: "lỗi" }[job.status];
   st.className = `job-state ${job.status}`;
-  $("#job-title").textContent = job.title;
+  // "Chạy tiếp C09: track → refine → qc" thì phần sau dấu hai chấm đã có ở ô bước.
+  $("#job-title").textContent = job.n_steps > 1 ? job.title.replace(/: [a-z]+( → [a-z]+)*$/, "") : job.title;
+  $("#job-step").textContent = job.status === "running" && job.n_steps > 1 && job.step ? `bước ${job.step_no}/${job.n_steps}: ${STEP_LABEL[job.step] || job.step}` : "";
   $("#job-time").textContent = `${Math.round(job.seconds)} s`;
   $("#job-close").hidden = job.status === "running";
   if (job.log !== undefined) {
@@ -587,10 +652,13 @@ function showJob(job) {
     pre.textContent = job.log;
     if (atEnd) pre.scrollTop = pre.scrollHeight;
   }
+  layoutJob();
 }
 
 function followJob(job) {
+  clearTimeout(jobHide);
   S.job = job;
+  S.jobOpen = false;
   showJob(job);
   clearInterval(S.jobPoll);
   S.jobPoll = job.status === "running" ? setInterval(pollJob, 1000) : null;
@@ -600,12 +668,20 @@ async function pollJob() {
   if (!S.job) return;
   try {
     const j = await api(`/api/jobs/${S.job.id}`);
+    const moved = j.status === "running" && j.step !== S.job.step;
     S.job = j;
     showJob(j);
+    if (moved) loadOverview(); // vạch "đang chạy" trong bảng theo kịp thanh tiến độ
     if (j.status !== "running") {
       clearInterval(S.jobPoll);
       S.jobPoll = null;
-      toast(j.status === "ok" ? `Xong: ${j.title}` : `Lỗi khi chạy ${j.title}. Xem log ở cuối trang.`, j.status === "ok" ? "" : "err");
+      if (j.status === "ok") {
+        jobHide = setTimeout(() => { if (!S.jobOpen) hideJob(); }, 5000);
+      } else {
+        S.jobOpen = true;
+        layoutJob();
+        $("#job-log").scrollTop = $("#job-log").scrollHeight;
+      }
       await loadOverview();
       finishPendingTab(j);
       if (S.tab === "results") loadResults();
@@ -618,12 +694,16 @@ async function pollJob() {
   }
 }
 
-$("#job-close").addEventListener("click", () => { $("#job").hidden = true; });
+function hideJob() {
+  $("#job").hidden = true;
+  layoutJob();
+}
+
+$("#job-close").addEventListener("click", hideJob);
 $("#job-toggle").addEventListener("click", () => {
-  const box = $("#job");
-  const collapsed = box.classList.toggle("collapsed");
-  $("#job-toggle").textContent = collapsed ? "Mở log" : "Thu gọn log";
-  $("#job-toggle").setAttribute("aria-expanded", String(!collapsed));
+  S.jobOpen = !S.jobOpen;
+  layoutJob();
+  if (S.jobOpen) $("#job-log").scrollTop = $("#job-log").scrollHeight;
 });
 
 // ------------------------------------------------------------------ bấm giờ
@@ -695,7 +775,7 @@ function renderTimerForm() {
       : `<p class="note">Chưa có phiên nào. Chọn clip và điều kiện bên dưới, hoặc bấm “+ Tạo phiên” ở tab Clip.</p>`;
   left.innerHTML = `
     <h2>Phiên mới</h2>
-    <p class="note">Các phiên đã tạo (bấm để chọn). Phiên đã ghi bị gạch. Chọn clip khác ở bên dưới thì phiên đó được tạo luôn khi bắt đầu bấm giờ.</p>
+    <p class="note">Chọn phiên cần làm. Phiên gạch ngang đã ghi giờ.</p>
     ${chips}
     <div class="form-grid">
       <label class="field">Clip<select id="t-clip"><option value="">chọn…</option>${clips.map((c) => `<option value="${esc(c.clip_id)}" ${c.clip_id === S.pick.clip ? "selected" : ""}>${esc(clipLabel(c))}</option>`).join("")}</select></label>
@@ -710,9 +790,11 @@ function renderTimerForm() {
     <button class="btn primary" id="t-start" disabled>Bắt đầu bấm giờ</button>`;
   const sync = (ev) => {
     const clipChanged = ev && ev.target && ev.target.id === "t-clip";
-    S.pick.clip = $("#t-clip").value.trim().toUpperCase();
-    if (clipChanged) { S.pick.cond = ""; renderTimerForm(); return; }
-    S.pick.cond = $("#t-cond").value;
+    if (clipChanged) { pickSession($("#t-clip").value, ""); renderTimerForm(); return; }
+    if (S.pick.cond !== $("#t-cond").value) {
+      pickSession(S.pick.clip, $("#t-cond").value);
+      $("#t-ready").checked = $("#t-blind").checked = false;
+    }
     S.pick.ready = $("#t-ready").checked;
     S.pick.blind = $("#t-blind").checked;
     const note = $("#t-note");
@@ -726,7 +808,7 @@ function renderTimerForm() {
   left.addEventListener("change", sync);
   for (const b of left.querySelectorAll(".mine button")) {
     b.addEventListener("click", () => {
-      S.pick = { ...S.pick, clip: b.dataset.clip, cond: b.dataset.cond };
+      pickSession(b.dataset.clip, b.dataset.cond);
       renderTimerForm();
     });
   }
@@ -743,7 +825,7 @@ function timerCvatHint(clip, cond) {
   const c = S.ov && S.ov.clips.find((x) => x.clip_id === clip);
   if (!c || !cond) return "";
   const t = (c.cvat || []).find((x) => x.condition === cond);
-  if (t && t.url) return `<a class="btn" href="${esc(t.url)}" target="_blank" rel="noopener">Mở job CVAT ${esc(t.name)} ↗</a>`;
+  if (t && t.url) return `<a class="btn" href="${esc(t.url)}" target="_blank" rel="noopener">Mở job CVAT ${esc(t.name)}</a>`;
   const done = (k) => c.steps.find((s) => s.key === k).state !== "missing";
   const busy = S.ov.job && S.ov.job.status === "running";
   const why = !done("prepare") ? "chưa có ảnh: chạy Chuẩn bị ở tab Clip" : cond === "pilot" && !done("refine") ? "chưa có bản nháp: chạy Dọn dẹp ở tab Clip" : "";
@@ -762,7 +844,7 @@ function renderTimerActive() {
       <dt>Bắt đầu</dt><dd>${esc(hhmm(t.bat_dau))}</dd>
     </dl>
     <p class="cond-note">${esc(COND_NOTE[t.dieu_kien] || "")}</p>
-    <p class="note">Dừng khi đã Save lần cuối trên CVAT và tự kiểm xong. Đóng trang này không làm mất giờ.</p>
+    <p class="note">Kết thúc khi đã Save trên CVAT và tự kiểm xong.</p>
     ${S.finishing ? `
     <div class="finish">
       <div class="radio" role="radiogroup" aria-label="Kết quả phiên">
@@ -775,7 +857,7 @@ function renderTimerActive() {
         <button class="btn" id="f-back">Quay lại bấm giờ</button>
       </div>
     </div>` : ""}
-    <p><button class="btn quiet" id="t-cancel">Bỏ phiên này (không ghi timesheet)</button></p>`;
+    <p><button class="btn quiet" id="t-cancel">Bỏ phiên</button></p>`;
   if (S.finishing) {
     const need = () => {
       const notDone = left.querySelector("input[name=xong]:checked").value === "0";
@@ -831,7 +913,7 @@ function tick() {
   const live = $("#tab-live");
   if (!active) {
     $("#clock-session").textContent = "Chưa bấm giờ";
-    $("#clock-sub").textContent = "Thời gian làm, đã trừ lúc nghỉ.";
+    $("#clock-sub").textContent = "";
     $("#limit").className = "limit";
     $("#limit > i").style.width = "0";
     $("#clock-alert").hidden = true;
@@ -878,6 +960,23 @@ async function loadTimesheet() {
     toast(e.message, "err");
   }
 }
+
+// Phiên đã bấm giờ ở extension: nhập từ file CSV, phiên đã có trong timesheet thì bỏ qua.
+$("#ts-import").addEventListener("click", () => $("#ts-file").click());
+$("#ts-file").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  try {
+    const r = await api("/api/timesheet/import", { text: await file.text() });
+    const part = (label, xs) => (xs.length ? `${label}: ${xs.join(", ")}.` : "");
+    toast([part("Đã thêm", r.added), part("Đã có sẵn, bỏ qua", r.skipped), part("Cần kiểm lại", r.problems)].filter(Boolean).join(" ") || "File không có phiên nào.", r.problems.length ? "err" : "");
+    loadTimesheet();
+    loadOverview();
+  } catch (e) {
+    toast(e.message, "err");
+  }
+});
 
 // ------------------------------------------------------------------ kết quả, đồng bộ CVAT
 const num = (v, d = 3) => (v == null ? "—" : Number(v).toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d }));
@@ -938,11 +1037,10 @@ function iouCell(r) {
 }
 
 function qualityCell(r) {
-  if (r.an_chat_luong) return `<span class="hidden-q">${r.dang_bam_gio ? "Ẩn khi đang bấm giờ" : "Ẩn tới khi kết thúc phiên trên màn Bấm giờ"}</span>`;
-  if (hideForMe(r) && r.co_gt) return `<span class="hidden-q">Ẩn tới khi mọi phiên trên ${esc(r.clip_id)} đã xong</span>`;
-  if (r.chua_lam) return `<span class="hidden-q">Phiên trong bảng phân công, chưa làm</span>`;
-  if (!r.co_danh_gia) return `<span class="hidden-q">Chưa có bản kéo về</span>`;
-  if (!r.co_gt) return `<span class="hidden-q">Không có GT: chỉ đo công sửa</span>`;
+  if (r.an_chat_luong) return `<span class="hidden-q">${r.dang_bam_gio ? "Ẩn khi đang bấm giờ" : "Ẩn tới khi ghi giờ xong"}</span>`;
+  if (hideForMe(r) && r.co_gt) return `<span class="hidden-q">Ẩn tới khi xong mọi phiên của ${esc(r.clip_id)}</span>`;
+  if (r.chua_lam || !r.co_danh_gia) return "";
+  if (!r.co_gt) return `<span class="hidden-q">Không có GT</span>`;
   const q = r.quality;
   return `<dl class="qual">
     <dt>MOTA</dt><dd>${num(q.mota)}</dd><dt>IDF1</dt><dd>${num(q.idf1)}</dd>
@@ -950,7 +1048,7 @@ function qualityCell(r) {
     ${q.label_acc != null ? `<dt>Đúng nhãn</dt><dd>${pct(q.label_acc)}</dd>` : ""}</dl>`;
 }
 
-const arrow = (v, better) => (v == null ? "" : (better === "higher" ? v >= 0 : v <= 0) ? "up" : "down");
+const arrow = (v, better) => (v == null || Math.abs(v) < 0.0005 ? "" : (better === "higher" ? v >= 0 : v <= 0) ? "up" : "down");
 
 function compareCell(r) {
   const lines = [];
@@ -962,13 +1060,14 @@ function compareCell(r) {
   const b = r.vs_baseline;
   if (b && !hideForMe(r)) {
     const t = S.res.targets;
-    if (b.minutes_pct != null) lines.push(`<span>Thời gian so với gán tay: <span class="${-b.minutes_pct >= t.time_reduction ? "up" : "down"}">${signed(b.minutes_pct * 100, 0)}%</span> (cần ≤ −${Math.round(t.time_reduction * 100)}%)</span>`);
-    if (b.edits_total_pct != null) lines.push(`<span>Thao tác so với gán tay: <span class="${-b.edits_total_pct >= t.edit_reduction ? "up" : "down"}">${signed(b.edits_total_pct * 100, 0)}%</span> (cần ≤ −${Math.round(t.edit_reduction * 100)}%)</span>`);
-    if (b.mota_delta != null) lines.push(`<span>MOTA so với gán tay: <span class="${b.mota_delta >= -t.quality_drop ? "up" : "down"}">${signed(b.mota_delta)}</span> (cần ≥ −${t.quality_drop})</span>`);
-    if (b.idf1_delta != null) lines.push(`<span>IDF1 so với gán tay: <span class="${b.idf1_delta >= -t.quality_drop ? "up" : "down"}">${signed(b.idf1_delta)}</span></span>`);
-    if (b.iou_mean_delta != null) lines.push(`<span>IoU TB so với gán tay: <span class="${arrow(b.iou_mean_delta, "higher")}">${signed(b.iou_mean_delta)}</span> (tham khảo)</span>`);
-  } else if (r.dieu_kien === "pilot" && !b) {
-    lines.push(`<span class="hidden-q">Chưa có phiên gán tay cùng clip để so</span>`);
+    lines.push("<b>So với gán tay</b>");
+    if (b.minutes_pct != null) lines.push(`<span>Thời gian <span class="${-b.minutes_pct >= t.time_reduction ? "up" : "down"}">${signed(b.minutes_pct * 100, 0)}%</span> (cần ≤ −${Math.round(t.time_reduction * 100)}%)</span>`);
+    if (b.edits_total_pct != null) lines.push(`<span>Thao tác <span class="${-b.edits_total_pct >= t.edit_reduction ? "up" : "down"}">${signed(b.edits_total_pct * 100, 0)}%</span> (cần ≤ −${Math.round(t.edit_reduction * 100)}%)</span>`);
+    if (b.mota_delta != null) lines.push(`<span>MOTA <span class="${b.mota_delta >= -t.quality_drop ? "up" : "down"}">${signed(b.mota_delta)}</span> (cần ≥ −${t.quality_drop})</span>`);
+    if (b.idf1_delta != null) lines.push(`<span>IDF1 <span class="${b.idf1_delta >= -t.quality_drop ? "up" : "down"}">${signed(b.idf1_delta)}</span></span>`);
+    if (b.iou_mean_delta != null) lines.push(`<span>IoU TB <span class="${arrow(b.iou_mean_delta, "higher")}">${signed(b.iou_mean_delta)}</span> (tham khảo)</span>`);
+  } else if (r.dieu_kien === "pilot" && !b && !r.chua_lam) {
+    lines.push(`<span class="hidden-q">Chưa có phiên gán tay để so</span>`);
   }
   return lines.length ? `<div class="cmp">${lines.join("")}</div>` : "";
 }
@@ -982,7 +1081,7 @@ function cvatCell(r) {
   } else if (r.task) {
     parts.push(`<span class="sync">${S.changes && !S.changes.ok ? "Không hỏi được CVAT" : "Đang kiểm…"}</span>`);
   } else {
-    parts.push(`<span class="sub-line">${r.chua_lam ? "Chưa đẩy task" : "Task không đẩy từ tool này"}</span>`);
+    parts.push(`<span class="sub-line">${r.chua_lam ? "Chưa đẩy task" : "Không có task"}</span>`);
   }
   if (r.can_cham_lai) parts.push(`<span class="sub-line down">Bản kéo về mới hơn lần chấm</span>`);
   if (r.danh_gia_luc) parts.push(`<span class="sub-line">Chấm lúc ${esc(r.danh_gia_luc.slice(11, 16))} ${esc(r.danh_gia_luc.slice(8, 10))}/${esc(r.danh_gia_luc.slice(5, 7))}</span>`);
@@ -995,28 +1094,28 @@ function actionsCell(r) {
   const a = [];
   if (r.task) {
     a.push(`<button class="btn ${(changeOf(r.key) || {}).state === "co_thay_doi" || (changeOf(r.key) || {}).state === "chua_keo" ? "primary" : ""}" data-res="sync" ${dis} title="Kéo bản mới nhất từ CVAT về rồi chấm lại">Cập nhật</button>`);
-    if (r.task.url) a.push(`<a href="${esc(r.task.url)}" target="_blank" rel="noopener">Mở CVAT ↗</a>`);
+    if (r.task.url) a.push(`<a class="btn small" href="${esc(r.task.url)}" target="_blank" rel="noopener">Mở CVAT</a>`);
   } else if (r.can_cham_lai) {
     a.push(`<button class="btn" data-global-res="eval" ${dis}>Chấm lại</button>`);
   }
   if (r.export) {
     a.push(r.viz_export
-      ? `<a href="/files/${esc(r.clip_id)}/${esc(r.viz_export)}" target="_blank" rel="noopener">Video bản đã sửa</a>`
-      : `<button class="btn" data-res="viz_export" ${dis}>Vẽ video bản đã sửa</button>`);
+      ? `<a class="btn small" href="/files/${esc(r.clip_id)}/${esc(r.viz_export)}" target="_blank" rel="noopener">Video bản đã sửa</a>`
+      : `<button class="btn small" data-res="viz_export" ${dis}>Vẽ video bản đã sửa</button>`);
   }
   // Đáp án chỉ mở ở phiên đã kết thúc (hoặc bản nháp tự do), không bao giờ ở phiên chưa làm.
   if (r.gt_viz && !hideForMe(r) && !r.an_chat_luong && (r.xong === true || r.dieu_kien === "nhap")) {
     a.push(r.viz_gt
-      ? `<a href="/files/${esc(r.clip_id)}/viz_gt.mp4" target="_blank" rel="noopener">Video GT (đáp án)</a>`
-      : `<button class="btn" data-res="viz_gt" ${dis}>Vẽ video GT</button>`);
+      ? `<a class="btn small" href="/files/${esc(r.clip_id)}/viz_gt.mp4" target="_blank" rel="noopener">Video GT (đáp án)</a>`
+      : `<button class="btn small" data-res="viz_gt" ${dis}>Vẽ video GT</button>`);
   }
   return `<div class="links">${a.join("")}</div>`;
 }
 
 function sessionCell(r) {
-  const who = `<div class="who-cond">${esc(r.clip_id)} · ${esc(COND[r.dieu_kien] || r.dieu_kien)}</div>`;
-  const sub = r.dang_bam_gio ? "đang bấm giờ" : r.chua_lam ? "chưa làm: đẩy task ở tab Clip" : r.export ? esc(r.export) : "chưa có bản kéo về";
-  return `${who}<div class="sub-line">${sub}</div>`;
+  const who = `<div class="who-cond" title="${esc(r.export || "")}">${esc(r.clip_id)} <span>${esc(COND[r.dieu_kien] || r.dieu_kien)}</span></div>`;
+  const sub = r.dang_bam_gio ? "đang bấm giờ" : r.chua_lam ? "chưa làm" : r.export ? "" : "chưa kéo về";
+  return sub ? `${who}<div class="sub-line">${sub}</div>` : who;
 }
 
 const editsDetail = (e) => {
@@ -1049,12 +1148,12 @@ function renderResults() {
   const total = R0.rows.length + R0.nhap.length;
   const filt = n < total ? ` Đang lọc: hiện ${n}/${total} phiên.` : "";
   $("#res-hint").textContent = n
-    ? `${R.rows.length} phiên đo/luyện tập, ${R.nhap.length} bản nháp tự do, ${R.pairs} cặp gán tay–sửa nháp.${filt}${off}`
+    ? `${R.rows.length} phiên, ${R.pairs} cặp gán tay và sửa nháp.${filt}${off}`
     : total ? `Không có phiên nào khớp bộ lọc (${total} phiên tất cả).${off}` : `Chưa có phiên nào. Đẩy task lên CVAT ở tab Clip, sửa xong thì bấm Cập nhật ở đây.${off}`;
   $("#auto-sync").checked = S.autoSync;
   const checks = R.checks.length
-    ? `<div class="checks-box"><strong>Tiêu chí (trung vị ${R.pairs} cặp)</strong>${R.checks.map((c) => `<span class="${c.ok ? "ok" : "no"}">${esc(c.name)}</span>`).join("")}${R.report_html ? `<a href="/report" target="_blank" rel="noopener">Mở báo cáo ↗</a>` : ""}</div>`
-    : `<div class="checks-box"><span class="hidden-q">Tiêu chí của báo cáo hiện khi có ít nhất một cặp gán tay và sửa nháp trên cùng clip đã ghi timesheet.</span>${R.report_html ? `<a href="/report" target="_blank" rel="noopener">Mở báo cáo ↗</a>` : ""}</div>`;
+    ? `<div class="checks-box"><strong>Tiêu chí (trung vị ${R.pairs} cặp)</strong>${R.checks.map((c) => `<span class="${c.ok ? "ok" : "no"}">${esc(c.name)}</span>`).join("")}${R.report_html ? `<a class="btn small" href="/report" target="_blank" rel="noopener">Mở báo cáo</a>` : ""}</div>`
+    : `<div class="checks-box"><span class="hidden-q">Tiêu chí hiện khi có clip đã đo cả gán tay và sửa nháp.</span>${R.report_html ? `<a class="btn small" href="/report" target="_blank" rel="noopener">Mở báo cáo</a>` : ""}</div>`;
   const problems = R.timesheet_problems.length ? `<div class="problems"><strong>Cần kiểm lại timesheet</strong><ul>${R.timesheet_problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>` : "";
   $("#res-checks").innerHTML = checks + problems;
   $("#res-rows").innerHTML = R.rows.length

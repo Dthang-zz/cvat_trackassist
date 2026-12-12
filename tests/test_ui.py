@@ -317,6 +317,7 @@ def test_job_runner_runs_cli_and_refuses_second_job(tmp_path):
         time.sleep(0.2)
     assert job.status == "ok", job.to_dict()["log"]
     assert "GT:" in job.to_dict()["log"]
+    assert (job.to_dict()["step_no"], job.to_dict()["n_steps"]) == (1, 1)
     assert (tmp_path / "runs" / "demo" / "pre.xml").is_file()
 
 

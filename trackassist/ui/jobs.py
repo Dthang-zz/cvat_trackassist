@@ -26,6 +26,7 @@ class Job:
     clip: str | None = None
     status: str = "running"  # running | ok | error
     step: str | None = None  # lệnh con đang chạy, vd "track"
+    step_no: int = 0  # lệnh thứ mấy trong commands, đếm từ 1
     log: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.time)
     ended: float | None = None
@@ -38,6 +39,8 @@ class Job:
             "clip": self.clip,
             "status": self.status,
             "step": self.step if self.status == "running" else None,
+            "step_no": self.step_no,
+            "n_steps": len(self.commands),
             "started": self.started,
             "ended": self.ended,
             "seconds": round((self.ended or time.time()) - self.started, 1),
@@ -90,8 +93,8 @@ class JobRunner:
         env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
         status = "ok"
         try:
-            for cmd in job.commands:
-                job.step = cmd[0]
+            for i, cmd in enumerate(job.commands, 1):
+                job.step, job.step_no = cmd[0], i
                 self._add(job, "$ trackassist " + " ".join(cmd))
                 proc = subprocess.Popen(
                     self._argv(cmd),
