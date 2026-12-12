@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..cli import USER_CLIP, _p, clip_dir, export_path, next_user_clip, report_dir
+from ..cli import USER_CLIP, _p, clip_dir, export_path, next_user_clip, nhap_phien, report_dir
 from ..config import ROOT, is_measured_clip
 from ..eval.timesheet import CONDITIONS, read_timesheet
 from ..io.media import IMAGE_EXT, MAX_IMAGE_BYTES, VIDEO_EXT
@@ -72,6 +72,10 @@ class TimerStart(BaseModel):
 class PlanItem(BaseModel):
     clip_id: str
     dieu_kien: str
+
+
+class ImportSessions(BaseModel):
+    text: str
 
 
 class TimerStop(BaseModel):
@@ -527,6 +531,14 @@ def create_app(cfg: dict, config_path: str | None = None, runner: JobRunner | No
             r.pop("nguoi", None)  # file cũ
             r["phut_lam"] = minutes.get((r["clip_id"].strip(), r["dieu_kien"].strip()))
         return {"rows": rows[::-1], "problems": problems}
+
+    @app.post("/api/timesheet/import")
+    def import_timesheet(body: ImportSessions):
+        """Nhập CSV xuất từ trang Lịch sử của extension."""
+        try:
+            return nhap_phien(cfg, body.text)
+        except ValueError as exc:
+            raise _bad(str(exc)) from exc
 
     # ------------------------------------------------------------ kết quả, đồng bộ CVAT
 

@@ -82,7 +82,7 @@ def test_timer_reopen_adds_up_minutes_and_keeps_one_row(tmp_path):
     t.resume()
     clk.add(minutes=5)
     assert t.stop(True, "lần đầu")["phut_lam"] == 15.0
-    with pytest.raises(TimerError, match="Sửa tiếp"):
+    with pytest.raises(TimerError, match="Sửa tay file"):
         t.start("P01", "pilot")
 
     clk.add(hours=3)  # nghỉ giữa hai lần: không tính
@@ -470,3 +470,25 @@ def test_clip_in_phan_cong_is_measured(tmp_path):
 def test_default_config_lets_extension_time_measured_clips():
     """Từ 09/12/2026 extension bấm giờ được cả trên clip đo (ui.extension_thu: false)."""
     assert load_config()["ui"]["extension_thu"] is False
+
+
+EXT_CSV = """\ufeffclip_id,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu
+C01,baseline,2026-12-13 08:00:00,2026-12-13 08:30:00,2.50,1,"xong, ok"
+C01,pilot,2026-12-13 09:00:00,2026-12-13 09:12:00,0.00,1,
+C01,doi_chung,2026-12-13 10:00:00,2026-12-13 10:12:00,0.00,1,
+C02,baseline,2026-12-13 11:00:00,2026-12-13 11:00:00,0.00,1,
+"""
+
+
+def test_import_extension_sessions_skips_known_and_bad_rows(tmp_path):
+    cfg = _cfg(tmp_path)
+    client = TestClient(create_app(cfg))
+    r = client.post("/api/timesheet/import", json={"text": EXT_CSV}).json()
+    assert r["added"] == ["C01 baseline", "C01 pilot"] and r["skipped"] == []
+    assert len(r["problems"]) == 2  # C01 không có đối chứng; C02 dài 0 phút
+    sessions, problems = read_timesheet(tmp_path / "logs" / "timesheet.csv")
+    assert problems == [] and [(s.dieu_kien, s.minutes, s.ghi_chu) for s in sessions] == [("baseline", 27.5, "xong, ok"), ("pilot", 12.0, "")]
+    again = client.post("/api/timesheet/import", json={"text": EXT_CSV}).json()
+    assert again["added"] == [] and again["skipped"] == ["C01 baseline", "C01 pilot"]
+    assert len(read_timesheet(tmp_path / "logs" / "timesheet.csv")[0]) == 2
+    assert client.post("/api/timesheet/import", json={"text": "a,b\n1,2\n"}).status_code == 400

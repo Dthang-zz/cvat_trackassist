@@ -74,7 +74,7 @@ cvat:
   image_quality: 95
 
 ui:
-  extension_thu: false    # 09/12/2026: false = extension bấm giờ, hiện chỗ QC cả trên clip đo; true = chặn extension trên clip đo. Luật clip đo khác (không Sửa tiếp, ẩn điểm so GT) giữ nguyên
+  extension_thu: false    # chỉ còn dùng cho extension bản 1.x. 09/12/2026: false = extension bấm giờ, hiện chỗ QC cả trên clip đo; true = chặn extension trên clip đo. Luật clip đo khác (không Sửa tiếp, ẩn điểm so GT) giữ nguyên
 
 import:                   # dữ liệu tự thêm (trackassist import, nút Thêm dữ liệu trên web)
   fps: 5                  # như BDD100K MOT

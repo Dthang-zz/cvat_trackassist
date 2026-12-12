@@ -106,7 +106,7 @@ class SessionTimer:
         if dieu_kien not in CONDITIONS:
             raise TimerError(f"Điều kiện phải là một trong {', '.join(sorted(CONDITIONS))}.")
         if (clip_id, dieu_kien) in self._existing_keys():
-            hint = "Sửa tay file nếu cần làm lại." if self.measured(clip_id) else "Mở job trên CVAT, bấm Sửa tiếp ở bảng extension để làm thêm (giờ cộng dồn)."
+            hint = "Sửa tay file nếu cần làm lại." if self.measured(clip_id) else "Sửa tay file nếu cần làm thêm."
             raise TimerError(f"Timesheet đã có phiên {clip_id} {dieu_kien}. {hint}")
         self._save({"clip_id": clip_id, "dieu_kien": dieu_kien, "bat_dau": self.now().strftime(FMT), "pauses": []})
         return self.state()

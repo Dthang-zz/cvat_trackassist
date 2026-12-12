@@ -27,3 +27,9 @@ logs/*.log
 # Mô phỏng (configs/mo_phong.yaml, scripts/mo_phong.py): dữ liệu ảo, không lên git
 exports_mo_phong/
 logs/timesheet_mo_phong.csv
+# Extension: model và ONNX Runtime (tạo bằng scripts/dong_goi_extension.py), file ZIP
+extension/model/
+extension/vendor/
+build/
+dist/
+!extension/icons/*.png

@@ -3,21 +3,15 @@
 <head>
   <meta charset="utf-8">
   <title>trackassist</title>
-  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="page.css">
 </head>
-<body>
-  <header><b>trackassist</b> <span class="sub">cho CVAT</span></header>
-  <dl>
-    <dt>trackassist ui</dt><dd id="server">…</dd>
-    <dt>CVAT</dt><dd id="cvat">…</dd>
-    <dt>Bấm giờ</dt><dd id="timer">…</dd>
-  </dl>
-  <p id="help" class="hint" hidden>Chạy <code>trackassist ui</code> trong thư mục repo rồi mở lại cửa sổ này.</p>
-  <div class="row">
-    <button id="open" type="button" class="primary">Mở trackassist ui</button>
-    <button id="open-timer" type="button">Tab Bấm giờ</button>
-  </div>
-  <p class="hint">Bảng bấm giờ và chỗ QC hiện ở góc trang job CVAT do tool đẩy lên.</p>
-  <script src="popup.js"></script>
+<body class="popup">
+  <header class="top"><h1>trackassist</h1></header>
+  <main>
+    <section id="timer"></section>
+    <section id="site"></section>
+    <p class="row"><button id="history" type="button" class="btn">Lịch sử các phiên</button></p>
+  </main>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

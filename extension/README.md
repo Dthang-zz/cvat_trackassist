@@ -1,45 +1,88 @@
-# Extension trình duyệt `trackassist cho CVAT`
+# Extension `trackassist cho CVAT` (bản 2.1)
 
-Bảng nổi trên trang job CVAT: biết job đang mở là phiên nào, bấm giờ phiên, xem danh sách chỗ QC của bản nháp và bấm để nhảy tới frame. Extension không làm gì một mình: mọi việc do `trackassist ui` (127.0.0.1:8765) làm, nên timesheet, kết quả và luật thí nghiệm giống hệt khi dùng trang web.
+Model gợi ý box ngay trên trang job CVAT, kèm ôm sát box, tìm chỗ cần xem lại, bấm giờ phiên, đếm thao tác và chấm với GT. Chạy độc lập trong Chrome hoặc Edge: **không cần bật `trackassist ui`**. Dùng được trên mọi job CVAT gán bằng track hình chữ nhật.
 
-> **Từ 09/12/2026 extension dùng được trên clip đo** (`ui.extension_thu: false` trong `configs/default.yaml`): bấm giờ, xem chỗ QC, kéo về và chấm. Trên clip đo vẫn giữ luật: không Sửa tiếp phiên đã ghi, điểm so với GT ẩn tới khi mọi phiên của clip xong. Đặt lại `true` để chặn extension trên clip đo như trước.
+## Cài
 
-## Cài (Load unpacked)
+0. Nếu vừa clone repo: chạy `python scripts/dong_goi_extension.py` một lần để có model (khoảng 65 MB, không lên git). Nhận ZIP từ bạn cùng nhóm thì chỉ cần giải nén. Thiếu model thì các phần khác vẫn chạy.
+1. Mở `chrome://extensions` (Edge: `edge://extensions`), bật **Developer mode**.
+2. Bấm **Load unpacked**, chọn thư mục `extension/` này.
+3. Mở một job trên CVAT. Bảng hiện ở góc dưới bên trái.
 
-1. Chạy `trackassist ui` trong thư mục repo (cổng 8765 mặc định; extension chỉ gọi cổng này).
-2. Mở `chrome://extensions` (Edge: `edge://extensions`), bật **Developer mode**.
-3. Bấm **Load unpacked**, chọn thư mục `extension/` của repo.
-4. Ghim biểu tượng trackassist lên thanh công cụ nếu muốn thấy số phút đang bấm.
+Có bản mới: bấm ↻ của extension ở trang trên, rồi F5 trang CVAT. Cần Chrome hoặc Edge 123 trở lên.
 
-Sau khi `git pull` có bản extension mới: bấm nút tải lại (↻) của extension ở `chrome://extensions`, rồi F5 trang CVAT.
+CVAT ở `localhost:8080` dùng được ngay. CVAT ở địa chỉ khác: mở trang đó, bấm biểu tượng trackassist, chọn **Dùng trên …** và cho phép.
 
-CVAT phải mở ở `http://localhost:8080` hoặc `http://127.0.0.1:8080`. Địa chỉ khác thì sửa `matches` trong `manifest.json`.
+## Trợ giúp AI
 
-## Dùng
+Bấm **Quét bằng AI**. YOLO11s chạy ngay trong trình duyệt, ảnh không gửi đi đâu. Vật chưa có ai gán hiện khung nét đứt màu cam.
 
-Mở một job do tool đẩy lên (task tên `N1-02A_<clip>_<điều kiện>`). Bảng hiện ở góc dưới bên trái; kéo thanh tối để dời chỗ, ▾ để thu gọn. Bảng nhớ vị trí và trạng thái thu gọn.
-
-| Phần | Làm gì |
+| Muốn | Làm |
 | --- | --- |
-| Thanh tiêu đề | Clip · điều kiện của job (F1), đồng hồ khi đang bấm giờ |
-| Bấm giờ (F2) | Đồng hồ lớn kèm thanh tiến độ tới giới hạn 60 phút (vàng từ 80%, đỏ khi quá) và bảng giờ: bắt đầu, giờ hiện tại, tổng nghỉ và số lần nghỉ, thời gian còn lại. Đồng hồ nhỏ trên thanh tiêu đề luôn hiện khi có phiên đang bấm giờ (màu xám nếu là phiên của job khác, kèm giờ bắt đầu và giờ đã làm của phiên đó). **Bắt đầu** khi ảnh đã tải xong; **Nghỉ / Làm tiếp**; **Kết thúc…** → Save trên CVAT trước, chọn đã xong hay chưa, ghi chú → ghi một dòng vào timesheet. **Bỏ phiên** không ghi gì. **Sửa tiếp** (phiên đã ghi, trừ clip đo C/K): đồng hồ chạy tiếp từ tổng cũ, khoảng giữa hai lần tính là nghỉ; Kết thúc ghi lại đúng một dòng cho phiên (ghi chú thêm `[lần N]`), Bỏ phiên trả lại dòng cũ. Sửa bao nhiêu lần cũng được. Đồng hồ nằm ở máy chủ: đóng tab không mất giờ, và trang `trackassist ui` thấy cùng một đồng hồ |
-| Kết quả phiên (F5) | Kết quả của đúng phiên đang mở, giống một dòng của tab Kết quả: phút làm, số thao tác (chi tiết thêm/sửa/bỏ keyframe, track, ID, nhãn), tỷ lệ keyframe nháp giữ nguyên; nếu clip có GT thì bảng MOTA, IDF1, IoU TB, IDSW, thừa, sót, đúng nhãn kèm cột bản nháp và mức đổi; phiên sửa nháp có thêm so với phiên gán tay cùng clip theo ngưỡng của báo cáo. Tự cập nhật sau khi Kết thúc (tool tự kéo về và chấm). **Kéo về và chấm** dùng cho phiên không bấm giờ (vd bản nháp U..) hoặc khi sửa thêm sau khi đã kết thúc: Save trên CVAT trước. Điểm so với GT vẫn ẩn theo đúng luật của tab Kết quả (đang bấm giờ, chưa ghi timesheet, clip đo chưa xong mọi phiên). **Các lần chấm**: mỗi lần chấm cho số mới được lưu trong trình duyệt (theo task, tối đa 20), bảng hiện phút, thao tác, MOTA, IDF1 từng lần và mức đổi so với lần trước |
-| Chỗ QC (F3) | Chỉ với phiên sửa nháp (`pilot`, `nhap`): danh sách trong `review.csv`. Bấm một dòng để nhảy tới frame đầu; dòng có viền xanh là chỗ nằm ở frame đang mở. Ô vuông cuối dòng đánh dấu đã xem (lưu trong trình duyệt theo task) |
-| Popup (F4) | Bấm biểu tượng: `trackassist ui` và CVAT có chạy không, phiên đang bấm giờ, nút mở `trackassist ui` |
+| Nhận một gợi ý | Bấm dấu **+** trên khung, hoặc đưa chuột vào khung rồi `Alt+A`. Thêm cả track của vật qua mọi frame |
+| Nhận mọi gợi ý ở frame này | `Alt+Shift+A` |
+| Tạo bản nháp cho cả clip | **Nhận cả clip** |
+| Bỏ một gợi ý sai | Rê vào dấu +, bấm **×** |
+| Ôm sát box lỏng | Chọn box, `Alt+S`. Không cần quét trước |
+| Tự vẽ một box rồi để máy theo tiếp | Chọn track, `Alt+T`: máy thêm keyframe ở các frame khác và đóng track khi vật bị che. Keyframe bạn đã đặt giữ nguyên |
+| Ẩn, hiện khung gợi ý | `Alt+G` |
 
-Phiên gán tay (`baseline`, `doi_chung`, `hieu_chuan`) không có chỗ QC. Bản nháp tự do `nhap` của clip U.. không bấm giờ (giống trang web).
+- Mọi thay đổi **chưa Save** cho tới khi bạn bấm Ctrl+S. Hoàn tác bằng nút **Hoàn tác** hoặc Ctrl+Z của CVAT.
+- **Độ chắc tối thiểu**: tăng nếu nhiều gợi ý sai, giảm nếu sót vật. **Ghép nhãn**: chọn nhãn của job cho từng lớp của model.
+- Danh sách **Chỗ QC** có thêm vật bỏ sót, track thiếu đoạn, và nút sửa ngay: xoá track ngắn, giữ một trong hai track chồng nhau, bỏ keyframe làm box nhảy.
+- Model biết 80 lớp của COCO; vật khác vẫn phải vẽ tay. Vật nhỏ dưới 30 px thì ôm sát gần như không khá hơn box vẽ tay.
+- Job dài: mỗi lần quét tối đa 300 ảnh quanh frame đang mở.
+- **Máy có hai GPU:** Windows thường cho Chrome dùng GPU Intel, quét chậm hơn card rời nhiều lần. Đổi: Settings → System → Display → Graphics → thêm Chrome → Options → **High performance**, rồi đóng hẳn Chrome và mở lại. Extension không tự chọn được.
+- Trong phiên của thí nghiệm N1-02A: **gán tay, đối chứng, hiệu chuẩn luôn tắt trợ giúp**. Sửa nháp của clip đo mặc định tắt, vì các phiên trước đo khi chưa có; nhóm thống nhất thì bật ở **Lịch sử các phiên**, khi đó ghi chú của phiên có thêm `[trợ giúp AI]`.
+
+## Làm một phiên
+
+1. Mở job, đợi ảnh tải xong, bấm **Bắt đầu bấm giờ**. Extension chụp lại annotation đang có để so sau này.
+2. Gán hoặc sửa trên CVAT. Bấm một dòng trong danh sách chỗ cần xem để nhảy tới frame đó. **Nghỉ** thì đồng hồ dừng. Đóng tab hay tắt trình duyệt không mất giờ.
+3. Bấm **Save trên CVAT**, rồi bấm **Kết thúc**. Extension đếm số thao tác và lưu phiên.
+
+Extension nhắc trước khi ghi nếu CVAT còn thay đổi chưa Save, hoặc bản đã Save không khác gì lúc bắt đầu.
+
+| Phần | Ghi chú |
+| --- | --- |
+| Chỗ cần xem | Quét từ annotation đang có trên trang, kể cả phần chưa Save: box nhảy, chồng track, vắng lâu, track ngắn, bắt đầu hoặc dừng giữa ảnh.  Với task của nhóm, **Nạp review.csv** thêm các chỗ chỉ máy biết: nối ID, lấp khoảng, lớp không chắc, điểm thấp, rider |
+| Sửa tiếp | Làm thêm một phiên đã ghi, giờ cộng dồn. Không có ở clip đo |
+| Đếm lại | Sửa thêm sau khi đã kết thúc thì đếm lại số thao tác, không đổi giờ |
+| Lịch sử các phiên | Mọi phiên đã ghi, xuất CSV (có số lần dùng trợ giúp AI), nạp GT (`gt.json`, XML hoặc ZIP "CVAT for video 1.1") để xem MOTA, IDF1, IoU. Chọn kèm `ignore.json` để điểm giống báo cáo. Chỉnh ngưỡng báo chỗ cần xem |
+
+## Với task của nhóm (`N1-02A_<clip>_<điều kiện>`)
+
+- Tự nhận clip và phiên theo tên task. Mỗi phiên của clip đo chỉ bấm giờ một lần. Clip `U..` và `T..` không tính là clip đo.
+- Phiên gán tay, đối chứng, hiệu chuẩn không hiện chỗ cần xem. Phiên sửa nháp của clip đo khoá danh sách ở lúc bắt đầu, kết thúc rồi mới quét lại được.
+- Điểm so với GT ẩn tới khi đo xong mọi phiên của clip.
+- Đưa giờ vào báo cáo: **Lịch sử → Xuất timesheet N1-02A**, rồi bấm **Nhập phiên từ extension** ở tab Bấm giờ của `trackassist ui`, hoặc chạy `trackassist nhap-phien <file.csv>`. Phiên đã có được bỏ qua.
+- Số thao tác và điểm trong báo cáo vẫn do `trackassist` tính từ file kéo về. Số trong extension để xem nhanh.
+
+## Dữ liệu
+
+Mọi thứ nằm trong trình duyệt của máy này (`chrome.storage.local`), không gửi đi đâu. **Gỡ extension là mất lịch sử**, nên xuất CSV trước. Extension đọc job bằng phiên đăng nhập CVAT sẵn có, không giữ mật khẩu. Annotation chỉ đổi khi bạn bấm một nút hoặc phím tắt ở trên.
 
 ## Cách hoạt động
 
-- `content.js` chạy trên trang CVAT, vẽ bảng trong shadow DOM (không đụng CSS của CVAT), theo dõi URL `/tasks/<t>/jobs/<j>` vì CVAT đổi trang mà không tải lại.
-- `sw.js` (service worker) là nơi duy nhất gọi `http://127.0.0.1:8765`, và chỉ gọi các API trong danh sách: `GET /api/timer`, `POST /api/timer/{start,reopen,pause,resume,stop,cancel}`, `GET /api/cvat`, `GET /api/cvat/job/{id}`, `GET /api/cvat/job/{id}/result`, `POST /api/cvat/job/{id}/sync`, `GET /api/jobs/{id}`. Extension không gọi API CVAT và không giữ mật khẩu.
-- Route thêm vào máy chủ, đều tra job qua `runs/*/cvat_tasks.json` và từ chối clip đo khi `ui.extension_thu` bật: `GET /api/cvat/job/{id}` (phiên nào, kèm `review.csv`), `GET /api/cvat/job/{id}/result` (dòng kết quả, dùng chung hàm với tab Kết quả), `POST /api/cvat/job/{id}/sync` (kéo về + chấm; từ chối khi phiên đó đang bấm giờ).
-- Nhảy frame: gõ số vào ô frame của CVAT (`.cvat-player-frame-selector input`), đợi 250 ms cho giao diện CVAT nhận số rồi Enter; nếu frame chưa đổi thì rời ô (CVAT cũng nhận số khi rời ô). Frame thật đọc ở thanh trượt (`.cvat-player-slider`). Vẫn không được (CVAT đổi giao diện) thì bảng đề nghị Save rồi mở lại job với `?frame=N`.
+- `content.js`: bảng trên trang CVAT (shadow DOM). Đọc `/api/jobs/{id}`, `/annotations`, `/data/meta`, `/api/labels`. Biết còn thay đổi chưa Save nhờ chính sự kiện `beforeunload` mà CVAT dùng để hỏi khi rời trang.
+- `assist.js` + `bridge.js`: khung gợi ý và phần sửa annotation. `bridge.js` chạy trong trang CVAT và gọi thẳng `cvat-core` (`annotations.commit`, `state.save`). Đây không phải API công khai: đã thử trên CVAT 2.82, nâng cấp CVAT có thể làm phần này ngừng chạy. Khi đó bảng báo rõ, các phần khác vẫn dùng được.
+- `offscreen.js`: ONNX Runtime, dùng WebGPU, không có thì CPU (chậm hơn nhiều). Tự tắt sau 3 phút không dùng để trả bộ nhớ GPU.
+- `sw.js` + `core/session.js`: đồng hồ, phiên và các luật.
+- `core/`: `bytetrack.js` (như `ultralytics`), `refine.js` (như `trackassist/refine/`), `suggest.js` (so gợi ý với annotation đang có). Còn lại là bản JS của `trackassist/schema.py`, `eval/edits.py`, `eval/mot_metrics.py`, `qc/rules.py`, `ui/timer.py`. Sửa luật ở Python thì sửa cả ở đây và chạy lại phép so dưới đây.
 
-## Đã kiểm
+## Kiểm tra
 
-- `pytest tests/test_ui.py -k cvat_job`: các route mới, chặn clip đo, ẩn điểm như tab Kết quả, từ chối kéo về khi đang bấm giờ.
-- Chrome 158 (headless, nạp qua DevTools) với `trackassist ui` dùng cấu hình tạm và **một trang giả lập job CVAT**: 23/23 bước đạt (bấm giờ đủ vòng, ghi timesheet, chặn C01, popup).
-- Trên **CVAT 2.82.1 thật**, job 67 (P01 sửa nháp), `trackassist ui` dùng cấu hình tạm: nhảy đúng tới frame 1, 6, 9, 19 (kiểm bằng thanh trượt và tên ảnh), Kéo về và chấm chạy xong, khối Kết quả hiện số thao tác, bảng so với GT/nháp và so với gán tay.
-- Sửa tiếp trên CVAT thật, job 67, timesheet tạm: Sửa tiếp → đồng hồ chạy tiếp từ 22 phút → Kết thúc → vẫn một dòng `[lần 2]` → tự kéo về và chấm lại → bảng Các lần chấm; lần 3 rồi Bỏ phiên → timesheet trả về như sau lần 2 (17/17 bước).
-- Chưa có người thử bấm giờ trên CVAT thật (E-09).
+```bash
+python extension/tests/tao_mau.py            # kết quả do Python tính
+node --test "extension/tests/*.test.js"      # JS phải ra đúng như vậy
+```
+
+Thêm clip thật: `python extension/tests/tao_mau.py --that clip_that.json`, rồi đặt biến môi trường `TA_REAL=<đường dẫn file>` khi chạy node.
+
+Đã kiểm ngày 12/12/2026:
+
+- Phần tính khớp Python trên dữ liệu tổng hợp và clip thật (P01 sửa nháp: 88 thao tác, MOTA 0,827, IDF1 0,911). Track nháp trùng bản Python trên P01, S01, C07, C08 khi dùng cùng box.
+- CVAT 2.82 thật, task thử riêng (50 ảnh của P01): quét, nhận, ôm sát, bám theo vật, sửa nhanh QC, hoàn tác, Save, tải lại trang, phóng to, xoay ảnh.
+- Bản nháp tạo bằng **Nhận cả clip** trên P01 (độ chắc 0,30) so với GT: MOTA 0,693, IDF1 0,837; bản nháp của `trackassist`: 0,648 và 0,818.
+- Quét 50 ảnh: 16–39 giây khi Chrome dùng RTX 3050 Laptop. Khi Chrome dùng GPU Intel (mặc định trên máy đó): có lần đo 85 giây.
+- Phiên, đồng hồ, CSV: Chrome 159 với trang giả lập CVAT.
