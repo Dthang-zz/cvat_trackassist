@@ -1,0 +1,4 @@
+﻿clip_id,condition,frames,tracks_prelabel,keyframes_prelabel,qc_review_items,mota_vs_gt,idf1_vs_gt,idsw_vs_gt,export
+C02,pilot_prelabel,50,8,39,9,0.6633,0.7923,1,C02_pilot_prelabel.zip
+C04,pilot_prelabel,50,16,68,37,0.5417,0.6297,7,C04_pilot_prelabel.zip
+C05,pilot_prelabel,50,5,30,9,0.4733,0.6533,0,C05_pilot_prelabel.zip
