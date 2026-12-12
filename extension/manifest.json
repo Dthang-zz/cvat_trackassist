@@ -2,29 +2,70 @@
   "manifest_version": 3,
   "name": "trackassist cho CVAT",
   "short_name": "trackassist",
-  "version": "1.0.2",
-  "description": "Bấm giờ phiên gán nhãn và xem chỗ QC của bản nháp ngay trên trang job CVAT. Cần trackassist ui đang chạy.",
-  "minimum_chrome_version": "120",
-  "permissions": ["storage", "alarms"],
-  "host_permissions": ["http://127.0.0.1:8765/*"],
-  "background": { "service_worker": "sw.js" },
+  "version": "2.1.0",
+  "description": "Model gợi ý box, tạo track nháp và ôm sát box ngay trên CVAT; bấm giờ, tìm chỗ cần xem lại, đếm thao tác. Dữ liệu nằm trong trình duyệt.",
+  "minimum_chrome_version": "123",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "activeTab",
+    "scripting",
+    "offscreen"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "sw.js",
+    "type": "module"
+  },
   "content_scripts": [
     {
-      "matches": ["http://localhost:8080/*", "http://127.0.0.1:8080/*"],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    }
-  ],
-  "web_accessible_resources": [
+      "matches": [
+        "http://localhost:8080/*",
+        "http://127.0.0.1:8080/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
     {
-      "resources": ["panel.css"],
-      "matches": ["http://localhost:8080/*", "http://127.0.0.1:8080/*"]
+      "matches": [
+        "http://localhost:8080/*",
+        "http://127.0.0.1:8080/*"
+      ],
+      "js": [
+        "assist.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "action": {
     "default_title": "trackassist",
     "default_popup": "popup.html",
-    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
   },
-  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "cross_origin_embedder_policy": {
+    "value": "require-corp"
+  },
+  "cross_origin_opener_policy": {
+    "value": "same-origin"
+  }
 }

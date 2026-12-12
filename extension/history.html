@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lịch sử các phiên – trackassist</title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <header class="top"><h1>Lịch sử các phiên</h1></header>
+  <main>
+    <p id="summary" class="summary"></p>
+    <p class="row">
+      <button id="csv-group" type="button" class="btn primary">Xuất timesheet N1-02A</button>
+      <button id="csv-all" type="button" class="btn">Xuất tất cả ra CSV</button>
+    </p>
+    <p id="msg" aria-live="polite"></p>
+    <div id="list" class="table"></div>
+    <details>
+      <summary>Ngưỡng báo chỗ cần xem</summary>
+      <form id="qc"><div class="fields"></div><p class="row"><button class="btn">Lưu ngưỡng</button><button type="button" id="qc-reset" class="link">Trở về mặc định</button></p></form>
+    </details>
+    <details>
+      <summary>Trợ giúp AI trong phiên đo N1-02A</summary>
+      <label class="check"><input type="checkbox" id="assist-pilot"> <span>Cho dùng trợ giúp AI trong phiên sửa nháp của clip đo. Các phiên đã đo trước khi bật không có trợ giúp, nên số liệu hai bên không so trực tiếp được. Phiên có dùng sẽ tự thêm ghi chú "[trợ giúp AI]". Phiên gán tay, đối chứng và hiệu chuẩn luôn tắt.</span></label>
+    </details>
+    <details>
+      <summary>Các con số này nghĩa là gì?</summary>
+      <p><b>Thao tác</b> là số keyframe thêm hoặc sửa, cộng số track thêm, xoá, nối và tách ID, so với bản lúc bấm Bắt đầu. Phiên gán từ đầu tính số keyframe cộng số track.</p>
+      <p><b>MOTA</b> giảm khi có box thừa, box sót và đổi nhầm ID. <b>IDF1</b> cho biết mỗi vật có giữ đúng một ID suốt clip không. <b>IoU</b> là độ khít trung bình của box với GT. Cả ba càng gần 1 càng tốt.</p>
+      <p>Số ở đây để xem nhanh. Báo cáo của nhóm vẫn lấy số do trackassist tính từ file kéo về.</p>
+    </details>
+  </main>
+  <input id="gt-file" type="file" accept=".zip,.xml,.json" multiple hidden>
+  <script type="module" src="history.js"></script>
+</body>
+</html>

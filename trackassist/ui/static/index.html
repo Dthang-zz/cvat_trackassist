@@ -30,17 +30,16 @@
     <form class="panel add-panel" id="add-panel" hidden>
       <div class="add-head">
         <h2>Thêm video hoặc bộ ảnh của bạn</h2>
-        <p class="note">Dữ liệu tự thêm có mã U01, U02…: không có GT nên chỉ đo thời gian và số thao tác (không có MOTA), và không tính vào báo cáo.</p>
+        <p class="note">Không có GT, nên chỉ đo thời gian và số thao tác. Không tính vào báo cáo.</p>
       </div>
       <label class="drop" id="drop" for="add-file">
         <input type="file" id="add-file" accept=".mp4,.mov,.avi,.mkv,.webm,.m4v,.zip,.jpg,.jpeg,.png" multiple>
         <span class="drop-main" id="drop-main">Kéo thả file hoặc thư mục ảnh vào đây, hoặc bấm để chọn</span>
-        <span class="drop-sub" id="drop-sub">Video .mp4, .mov, .avi, .mkv; file .zip ảnh; hoặc nhiều ảnh .jpg/.png (chọn nhiều bằng Ctrl+A)</span>
+        <span class="drop-sub" id="drop-sub">Video, file .zip ảnh, hoặc nhiều ảnh .jpg/.png</span>
       </label>
       <p class="drop-alt">
         <input type="file" id="add-dir" webkitdirectory multiple hidden>
-        <button class="btn" id="add-dir-btn" type="button">Chọn cả thư mục ảnh</button>
-        <span class="note">Ví dụ một chuỗi BDD100K: <code>images/track/val/&lt;tên chuỗi&gt;/</code>, 200 ảnh .jpg. Ảnh được xếp theo tên file.</span>
+        <button class="btn" id="add-dir-btn" type="button" title="Ví dụ một chuỗi BDD100K: images/track/val/&lt;tên chuỗi&gt;/. Ảnh được xếp theo tên file.">Chọn cả thư mục ảnh</button>
       </p>
       <div class="add-grid">
         <label class="field">Tên hiển thị<input id="add-name" maxlength="80" placeholder="Ví dụ: Ngã tư Láng Hạ"></label>
@@ -50,7 +49,7 @@
         <label class="field" data-kind="images" hidden>Lấy tối đa (ảnh)<input id="add-max" type="number" min="1" max="600" step="1" value="300"></label>
       </div>
       <p class="add-summary" id="add-summary"></p>
-      <label class="auto"><input type="checkbox" id="add-auto" checked> Tự chạy Track → Dọn dẹp → QC rồi đẩy lên CVAT thành task có sẵn bản nháp</label>
+      <label class="auto"><input type="checkbox" id="add-auto" checked> Tự tạo bản nháp rồi đẩy lên CVAT</label>
       <p class="note warn" id="add-warn" hidden></p>
       <div class="progress" id="add-progress" hidden><i></i></div>
       <div class="add-actions">
@@ -61,7 +60,7 @@
 
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Clip</th><th>Phiên</th><th>Các bước của tool</th><th>Xem</th><th></th></tr></thead>
+        <thead id="clip-head"><tr><th>Clip</th><th>Các bước của tool</th><th></th></tr></thead>
         <tbody id="clip-rows"></tbody>
       </table>
     </div>
@@ -80,15 +79,14 @@
     </div>
     <div id="res-checks"></div>
     <h2>Các phiên</h2>
-    <p class="note">Mỗi phiên một dòng: thời gian lấy từ timesheet, thao tác và chất lượng lấy từ bản kéo về từ CVAT. Clip có GT mới tính MOTA/IDF1; không có GT thì chỉ đo công sửa. Tiêu chí và báo cáo chỉ tính clip đo/luyện tập (không tính clip T, S, U).</p>
     <div class="table-wrap">
       <table class="res">
         <thead><tr><th>Phiên</th><th class="num">Thời gian</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th class="num" title="IoU trung bình giữa box của bạn và box GT, chỉ tính các cặp đã khớp (IoU ≥ 0,5). Càng gần 1 box càng khít.">IoU TB</th><th>Chất lượng so với GT</th><th>So sánh</th><th>CVAT</th><th></th></tr></thead>
         <tbody id="res-rows"></tbody>
       </table>
     </div>
-    <h2>Bản nháp tự do (không dùng để đo)</h2>
-    <p class="note">Task “Bản nháp” (đẩy bằng điều kiện Bản nháp, không bấm giờ). Lưu riêng ở results/nhap_sessions.csv, không vào báo cáo.</p>
+    <h2>Bản nháp tự do</h2>
+    <p class="note">Không bấm giờ, không vào báo cáo.</p>
     <div class="table-wrap">
       <table class="res">
         <thead><tr><th>Phiên</th><th class="num">Thao tác</th><th class="num" title="Tỷ lệ keyframe của bản nháp được giữ nguyên">Giữ nháp</th><th class="num" title="IoU trung bình giữa box của bạn và box GT, chỉ tính các cặp đã khớp (IoU ≥ 0,5). Càng gần 1 box càng khít.">IoU TB</th><th>Chi tiết sửa</th><th>Chất lượng so với GT</th><th>CVAT</th><th></th></tr></thead>
@@ -103,7 +101,7 @@
       <div class="clock" id="clock">
         <div class="clock-session" id="clock-session">Chưa bấm giờ</div>
         <div class="digits" id="digits" role="timer" aria-live="off">00:00:00</div>
-        <div class="clock-sub" id="clock-sub">Thời gian làm, đã trừ lúc nghỉ.</div>
+        <div class="clock-sub" id="clock-sub"></div>
         <div class="limit" id="limit" aria-hidden="true"><i></i></div>
         <div class="limit-scale" aria-hidden="true"><span>0</span><span>30 phút</span><span>60 phút</span></div>
         <div class="alert" id="clock-alert" hidden></div>
@@ -111,7 +109,13 @@
       </div>
     </div>
 
-    <h2>Timesheet</h2>
+    <div class="toolbar">
+      <h2>Timesheet</h2>
+      <div class="actions">
+        <input type="file" id="ts-file" accept=".csv,text/csv" hidden>
+        <button class="btn" id="ts-import" title="File CSV từ nút Xuất timesheet N1-02A ở trang Lịch sử của extension. Phiên đã có thì bỏ qua.">Nhập phiên từ extension</button>
+      </div>
+    </div>
     <div id="ts-problems"></div>
     <div class="table-wrap">
       <table>
@@ -122,12 +126,13 @@
   </section>
 </main>
 
-<aside class="job" id="job" hidden aria-label="Việc đang chạy">
+<aside class="job collapsed" id="job" hidden aria-label="Việc đang chạy">
   <div class="job-head">
     <span class="job-state" id="job-state">đang chạy</span>
     <strong id="job-title"></strong>
+    <span class="job-step" id="job-step"></span>
     <span class="job-time" id="job-time"></span>
-    <button class="btn quiet" id="job-toggle" aria-expanded="true">Thu gọn log</button>
+    <button class="btn quiet" id="job-toggle" aria-expanded="false">Mở log</button>
     <button class="btn quiet" id="job-close" hidden>Ẩn</button>
   </div>
   <pre id="job-log"></pre>

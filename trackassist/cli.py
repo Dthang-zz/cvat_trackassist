@@ -505,6 +505,63 @@ def cmd_sweep(args, cfg):
     print(f"Tốt nhất: {rows[0]} → {results / 'sweep.csv'}, {results / 'sweep_best.yaml'}")
 
 
+def nhap_phien(cfg: dict, text: str) -> dict:
+    """Thêm các phiên trong CSV của extension vào timesheet (và bảng phân công).
+
+    Chỉ nhận dòng ``read_timesheet`` đọc được; phiên đã có trong timesheet thì bỏ qua, không ghi đè.
+    """
+    import csv
+    import io
+    import tempfile
+
+    from .eval.timesheet import COLUMNS, read_timesheet
+    from .ui.plan import add_session, allowed_conditions
+    from .ui.timer import CLIP_RE, SessionTimer
+
+    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    missing = [c for c in COLUMNS if c not in (reader.fieldnames or [])]
+    if missing:
+        raise ValueError(f"File không đúng dạng timesheet, thiếu cột: {', '.join(missing)}. Dùng nút Xuất timesheet N1-02A trong extension.")
+    ts = _p(cfg, "timesheet")
+    have = {(s.clip_id, s.dieu_kien) for s in read_timesheet(ts)[0]} if ts.is_file() else set()
+    out = {"added": [], "skipped": [], "problems": []}
+    for row in reader:
+        clip, cond = (row["clip_id"] or "").strip(), (row["dieu_kien"] or "").strip()
+        name = f"{clip} {cond}"
+        with tempfile.TemporaryDirectory() as tmp:  # kiểm từng dòng bằng đúng hàm mà báo cáo dùng
+            one = Path(tmp) / "mot_dong.csv"
+            with one.open("w", encoding="utf-8", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=COLUMNS, extrasaction="ignore")
+                w.writeheader()
+                w.writerow(row)
+            ok, problems = read_timesheet(one)
+        problems = [p.split(": ", 1)[-1] for p in problems]
+        if not ok or not CLIP_RE.match(clip) or cond not in allowed_conditions(clip):
+            out["problems"].append(f"{name}: {'; '.join(problems) or 'phiên không hợp lệ'}")
+        elif (clip, cond) in have:
+            out["skipped"].append(name)
+        else:
+            SessionTimer(ts.parent / ".timer.json", ts)._append(row)
+            have.add((clip, cond))
+            out["added"].append(name)
+            out["problems"] += [f"{name}: {p}" for p in problems]  # vd quá 60 phút: vẫn ghi, nhưng nhắc
+            if "phan_cong" in cfg["paths"]:
+                add_session(_p(cfg, "phan_cong"), clip, cond)
+    return out
+
+
+def cmd_nhap_phien(args, cfg):
+    try:
+        res = nhap_phien(cfg, Path(args.file).read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
+    print(f"Đã thêm {len(res['added'])} phiên vào {_p(cfg, 'timesheet')}: {', '.join(res['added']) or 'không có'}")
+    if res["skipped"]:
+        print(f"Bỏ qua vì timesheet đã có: {', '.join(res['skipped'])}")
+    for p in res["problems"]:
+        print(f"  [kiểm lại] {p}")
+
+
 def cmd_report(args, cfg):
     from .report.build import build_report
 
@@ -647,6 +704,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("report", help="bảng + biểu đồ baseline vs pilot")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("nhap-phien", help="thêm các phiên extension đã đo (CSV) vào timesheet")
+    p.add_argument("file", help="file timesheet_extension_*.csv xuất từ trang Lịch sử của extension")
+    p.set_defaults(func=cmd_nhap_phien)
 
     p = sub.add_parser("ui", help="mở giao diện web: bảng clip, bấm giờ phiên")
     p.add_argument("--host", default="127.0.0.1")
