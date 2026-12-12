@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import itertools
 import json
 import os
@@ -45,6 +46,41 @@ def report_dir(cfg: dict) -> Path:
 
 def clip_dir(cfg: dict, clip_id: str) -> Path:
     return _p(cfg, "runs") / clip_id
+
+
+def c00_calibration_status(exports_dir: Path, timesheet_path: Path) -> tuple[bool, str]:
+    """Require one completed, timed human C00 session per assigned annotator."""
+    import zipfile
+
+    from .eval.timesheet import read_timesheet
+
+    people = ("TV1", "TV2", "TV3")
+    missing_exports = []
+    for person in people:
+        export = exports_dir / f"C00_hieu_chuan_{person}.zip"
+        if not export.is_file() or export.stat().st_size == 0 or not zipfile.is_zipfile(export):
+            missing_exports.append(person)
+    sessions, _ = read_timesheet(timesheet_path) if timesheet_path.is_file() else ([], [])
+    by_person = {
+        person: [
+            session
+            for session in sessions
+            if session.clip_id == "C00" and session.nguoi == person and session.dieu_kien == "hieu_chuan"
+        ]
+        for person in people
+    }
+    missing_times = [
+        person for person, person_sessions in by_person.items()
+        if len(person_sessions) != 1 or not person_sessions[0].xong
+    ]
+    if not missing_exports and not missing_times:
+        return True, "đủ 3/3 export C00 và timesheet hoàn tất"
+    details = []
+    if missing_exports:
+        details.append("thiếu hoặc hỏng export ZIP: " + ", ".join(missing_exports))
+    if missing_times:
+        details.append("thiếu/trùng phiên C00 có xong=1: " + ", ".join(missing_times))
+    return False, "; ".join(details)
 
 
 def read_clips_csv(cfg: dict) -> list[dict]:
@@ -111,6 +147,92 @@ def cmd_prepare(args, cfg):
         save_ignore(bc.ignore, out / "ignore.json")
         (out / "gt_source_ids.json").write_text(json.dumps(bc.source_ids), encoding="utf-8")
         print(f"{cid}: {len(bc.clip.tracks)} track GT, {bc.clip.frames} frame → {out}")
+
+
+def cmd_doctor(args, cfg):
+    """Kiểm tra đầu vào và artefact cần có trước khi chạy thí nghiệm thật."""
+    from .io.bdd import image_dir, label_path, load_video
+
+    rows = read_clips_csv(cfg)
+    ids = args.clip or [r["clip_id"].strip() for r in rows if r["clip_id"].strip()]
+    by_id = {r["clip_id"].strip(): r for r in rows}
+    unknown = sorted(set(ids) - set(by_id))
+    checks: list[tuple[str, bool, str]] = []
+    if unknown:
+        checks.append(("Danh sách clip", False, f"Không có trong clips.csv: {', '.join(unknown)}"))
+    else:
+        checks.append(("Danh sách clip", True, f"{len(ids)} clip được kiểm tra"))
+
+    root_value = os.environ.get("DATA_ROOT", "").strip()
+    root = Path(root_value).expanduser() if root_value else None
+    labels_dir = root / "labels" / "box_track_20" / cfg["data"]["split"] if root else None
+    images_root = root / "images" / "track" / cfg["data"]["split"] if root else None
+    checks.append(("DATA_ROOT", bool(root and root.is_dir()), str(root) if root else "chưa khai báo; tạo .env từ .env.example"))
+    checks.append(("Thư mục nhãn MOT", bool(labels_dir and labels_dir.is_dir()), str(labels_dir or "không xác định")))
+    checks.append(("Thư mục ảnh MOT", bool(images_root and images_root.is_dir()), str(images_root or "không xác định")))
+
+    missing: list[str] = []
+    if root and labels_dir and images_root and labels_dir.is_dir() and images_root.is_dir() and not unknown:
+        for cid in ids:
+            row = by_id[cid]
+            vid = row["video_id"].strip()
+            lp = label_path(root, vid, cfg["data"]["split"])
+            ip = image_dir(root, vid, cfg["data"]["split"])
+            if not lp.is_file():
+                missing.append(f"{cid}: thiếu nhãn {lp}")
+                continue
+            try:
+                frames = load_video(lp)
+                start, end = int(row["frame_start"]), int(row["frame_end"])
+                window = [f for f in frames if start <= int(f.get("frameIndex", -1)) <= end]
+                if len(window) != end - start + 1:
+                    missing.append(f"{cid}: cần {end-start+1} frame nhãn, thấy {len(window)}")
+                    continue
+                absent = [str(ip / f["name"]) for f in window if not (ip / f["name"]).is_file()]
+                if absent:
+                    sample = ", ".join(absent[:3]) + (" …" if len(absent) > 3 else "")
+                    missing.append(f"{cid}: thiếu {len(absent)}/{len(window)} ảnh, ví dụ: {sample}")
+            except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+                missing.append(f"{cid}: không đọc được nhãn ({exc})")
+    else:
+        missing.append("Chưa thể kiểm tra clip vì DATA_ROOT hoặc thư mục con không sẵn sàng.")
+    checks.append(("Ảnh và nhãn theo clip", not missing, "; ".join(missing) if missing else f"đủ {len(ids)} clip"))
+
+    def prepared(cid: str) -> bool:
+        out = clip_dir(cfg, cid)
+        return (out / "gt.json").is_file() and (out / "images").is_dir()
+
+    checks.append(("Clip hiệu chuẩn C00 đã prepare", prepared("C00"), "cần gt.json và images/"))
+    checks.append(("Clip tune T01/T02 đã prepare", all(prepared(cid) for cid in ("T01", "T02")), "cần gt.json và images/ cho cả hai clip"))
+    eval_clips = [f"C{i:02d}" for i in range(1, 7)]
+    checks.append(("Tập đánh giá C01–C06 đã prepare", all(prepared(cid) for cid in eval_clips), "cần gt.json và images/ cho cả sáu clip"))
+    final_cfg = ROOT / "configs" / "final.yaml"
+    try:
+        final_data = yaml.safe_load(final_cfg.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        final_data = {}
+    checks.append(("Cấu hình pilot final.yaml", bool(final_data), "đã có cấu hình" if final_data else "chưa chốt; không tự chọn tham số thay nhóm"))
+    guide = ROOT / "guideline" / "GUIDELINE_TRACK.md"
+    guide_v1 = guide.is_file() and "v1" in guide.read_text(encoding="utf-8-sig").splitlines()[0]
+    checks.append(("Bộ quy tắc guideline v1", guide_v1, "chưa ghi nhận" if not guide_v1 else "đã khóa quy tắc; kết quả người gán C00 được kiểm tra riêng"))
+
+    export_dir = _p(cfg, "exports")
+    exports = list(export_dir.glob("*.zip")) if export_dir.is_dir() else []
+    checks.append(("Phiên thí nghiệm hiện có", True, f"{len(exports)} export CVAT; timesheet: {_p(cfg, 'timesheet')}"))
+    c00_ready, c00_detail = c00_calibration_status(export_dir, _p(cfg, "timesheet"))
+    checks.append(("Hiệu chuẩn C00 với người gán", c00_ready, c00_detail))
+    cvat_auth = bool(os.environ.get("CVAT_TOKEN")) or bool(os.environ.get("CVAT_USER") and os.environ.get("CVAT_PASSWORD"))
+    cvat_ready = bool(os.environ.get("CVAT_HOST") and cvat_auth)
+    checks.append(("Thông tin đăng nhập CVAT", cvat_ready, "đã khai báo" if cvat_ready else "cần CVAT_HOST và CVAT_TOKEN (PAT), hoặc CVAT_USER/CVAT_PASSWORD trong .env"))
+    failed = 0
+    for name, ok, detail in checks:
+        print(f"{'OK' if ok else 'CHƯA ĐẠT'}  {name}: {detail}")
+        failed += not ok
+    if failed:
+        print(f"\nCòn {failed} điều kiện chưa đạt. Chạy lại `trackassist doctor` sau khi bổ sung dữ liệu/artefact.")
+        raise SystemExit(1)
+    else:
+        print("\nĐiều kiện đầu vào đã sẵn sàng để tiếp tục quy trình.")
 
 
 def cmd_stats(args, cfg):
@@ -288,6 +410,11 @@ def export_path(cfg: dict, clip: str, condition: str) -> Path:
 def cmd_cvat(args, cfg):
     if args.condition == "nhap" and is_measured_clip(args.clip, cfg):
         raise SystemExit(f"{args.clip} là clip đo: dùng điều kiện baseline/pilot/doi_chung/hieu_chuan, không dùng 'nhap'.")
+    eval_clips = {f"C{i:02d}" for i in range(1, 7)}
+    if args.action == "push" and args.clip in eval_clips and args.condition in {"baseline", "pilot"}:
+        ready, detail = c00_calibration_status(_p(cfg, "exports"), _p(cfg, "timesheet"))
+        if not ready:
+            print(f"CẢNH BÁO: C00 chưa có đủ kết quả trong CVAT local này ({detail}). Tiếp tục theo yêu cầu chạy thí nghiệm local với guideline v1 kỹ thuật chưa qua hiệu chuẩn.")
     from .cvat import client
 
     name = client.task_name(args.clip, args.condition)
@@ -410,8 +537,16 @@ def cmd_eval(args, cfg):
                 row["kf_per_track"] = round(mean(kf), 2) if kf else 0
                 row.update(estimate_effort(st, gt) if stage == "pre" else {})
                 rows.append(row)
-        _write_csv(results / "machine.csv", rows)
-        print(f"{len(rows)} dòng → {results / 'machine.csv'}")
+        machine_path = results / "machine.csv"
+        # A scoped run must not discard measurements from other clips (for
+        # example T01/T02 tuning results when adding one real-world pilot).
+        if args.clip and machine_path.is_file():
+            selected = set(args.clip)
+            with machine_path.open(encoding="utf-8-sig", newline="") as fh:
+                previous = [r for r in csv.DictReader(fh) if r.get("clip_id") not in selected]
+            rows = previous + rows
+        _write_csv(machine_path, rows)
+        print(f"{len(rows)} dòng → {machine_path}")
         return
 
     if args.export:
@@ -461,9 +596,30 @@ def cmd_sweep(args, cfg):
     combos = list(itertools.product(*(grid[k] for k in keys)))
     needs_track = any(k.split(".")[0] in ("detector", "tracker") for k in keys)
     print(f"{len(combos)} tổ hợp × {len(args.clip)} clip{' (chạy lại tracker)' if needs_track else ''}")
-    rows = []
-    raw_cache: dict = {}
+    results = _p(cfg, "results")
+    sweep_path = results / "sweep.csv"
+    signature = hashlib.sha256(
+        json.dumps({"clips": args.clip, "grid": grid, "config": cfg}, sort_keys=True).encode()
+    ).hexdigest()[:16]
+    checkpoint = results / f"sweep_{signature}.csv"
+    # Keep finished combinations so an interrupted CPU/GPU sweep can resume.
+    # Tracker outputs are cached per clip/config on disk rather than held in RAM.
+    combo_values = {tuple(str(v) for v in combo): combo for combo in combos}
+    rows_by_combo = {}
+    if args.resume and checkpoint.is_file():
+        for old in csv.DictReader(checkpoint.open(encoding="utf-8-sig")):
+            key = tuple(str(old.get(k, "")) for k in keys)
+            if key in combo_values:
+                restored = dict(old)
+                restored.update(dict(zip(keys, combo_values[key])))
+                for metric in ("est_total", "num_switches", "mota", "idf1"):
+                    if metric in restored:
+                        restored[metric] = float(restored[metric])
+                rows_by_combo[key] = restored
     for combo in combos:
+        combo_key = tuple(str(v) for v in combo)
+        if combo_key in rows_by_combo:
+            continue
         c = cfg
         for k, v in zip(keys, combo):
             c = set_dotted(c, k, v)
@@ -472,12 +628,14 @@ def cmd_sweep(args, cfg):
             out = clip_dir(cfg, cid)
             gt = load_clip(_need(out / "gt.json", "Chạy `trackassist prepare` trước."))
             if needs_track:
-                tkey = (cid, json.dumps({k: c[k] for k in ("detector", "tracker")}, sort_keys=True))
-                if tkey not in raw_cache:
+                track_cfg = {k: c[k] for k in ("detector", "tracker")}
+                tkey = hashlib.sha256(json.dumps(track_cfg, sort_keys=True).encode()).hexdigest()[:16]
+                raw_path = out / "sweep" / f"raw_{tkey}.json"
+                if not raw_path.is_file():
                     from .track.run import run_tracker
-
-                    raw_cache[tkey] = run_tracker(out / "images", cid, c, out / "sweep")
-                raw = raw_cache[tkey]
+                    raw = run_tracker(out / "images", cid, c, out / "sweep")
+                    save_clip(raw, raw_path)
+                raw = load_clip(raw_path)
             else:
                 raw = load_clip(_need(out / "raw.json", "Chạy `trackassist track` trước."))
             pre, _, _ = refine(raw, c["refine"])
@@ -487,10 +645,13 @@ def cmd_sweep(args, cfg):
         row = {k: v for k, v in zip(keys, combo)}
         for m in ("est_total", "num_switches", "mota", "idf1"):
             row[m] = round(mean(r[m] for r in per_clip), 4)
-        rows.append(row)
+        rows_by_combo[combo_key] = row
+        _write_csv(checkpoint, list(rows_by_combo.values()))
+        print(f"Hoàn tất {len(rows_by_combo)}/{len(combos)} tổ hợp")
+    rows = list(rows_by_combo.values())
     rows.sort(key=lambda r: (r["est_total"], -r["idf1"]))
-    results = _p(cfg, "results")
     _write_csv(results / "sweep.csv", rows)
+    checkpoint.unlink(missing_ok=True)
     best = {}
     for k in keys:
         node = best
@@ -640,6 +801,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--config", help="file YAML ghi đè configs/default.yaml (ví dụ configs/final.yaml)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    p = sub.add_parser("doctor", help="kiểm tra dữ liệu và trạng thái sẵn sàng thí nghiệm")
+    p.add_argument("--clip", nargs="*", help="clip cần kiểm tra; mặc định toàn bộ clips.csv")
+    p.set_defaults(func=cmd_doctor)
+
     p = sub.add_parser("prepare", help="cắt clip từ BDD100K theo clips/clips.csv, đổi GT sang MOT")
     p.add_argument("--clip", nargs="*", help="chỉ chuẩn bị các clip này")
     p.set_defaults(func=cmd_prepare)
@@ -700,6 +865,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("sweep", help="dò tham số trên clip tune")
     p.add_argument("--clip", nargs="+", default=["T01", "T02"])
     p.add_argument("--grid", default=str(ROOT / "configs" / "sweep.yaml"))
+    p.add_argument("--resume", action="store_true", help="tiếp tục từ các tổ hợp đã ghi trong results/sweep.csv")
     p.set_defaults(func=cmd_sweep)
 
     p = sub.add_parser("report", help="bảng + biểu đồ baseline vs pilot")

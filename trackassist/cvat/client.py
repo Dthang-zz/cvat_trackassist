@@ -3,8 +3,14 @@
 Dùng ``cvat-sdk`` cùng phiên bản với server (2.82 như các lab) thay cho gọi
 REST tay: SDK lo phần đăng nhập, upload và chờ request nền.
 
+<<<<<<< HEAD
 Tên task: ``N1-02A_<clip>_<dieu_kien>``, ví dụ ``N1-02A_C01_pilot``.
 Đăng nhập lấy từ biến môi trường / file .env: CVAT_HOST, CVAT_USER, CVAT_PASSWORD.
+=======
+Tên task: ``N1-02A_<clip>_<dieu_kien>_<nguoi>``, ví dụ ``N1-02A_C01_pilot_TV2``.
+Đăng nhập lấy từ biến môi trường / file .env: CVAT_HOST và CVAT_TOKEN (PAT),
+hoặc cặp CVAT_USER / CVAT_PASSWORD.
+>>>>>>> d7b4eb8 (update UI)
 """
 
 from __future__ import annotations
@@ -30,6 +36,9 @@ def _client(host: str | None = None):
     from cvat_sdk import make_client
 
     host = host or os.environ.get("CVAT_HOST", "http://localhost:8080")
+    token = os.environ.get("CVAT_TOKEN", "").strip()
+    if token:
+        return make_client(host=host, access_token=token)
     user = os.environ.get("CVAT_USER") or input("Tên đăng nhập CVAT: ").strip()
     password = os.environ.get("CVAT_PASSWORD") or getpass("Mật khẩu CVAT: ")
     return make_client(host=host, credentials=(user, password))

@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>trackassist</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='11' height='9' rx='1.5' fill='none' stroke='%23ffb020' stroke-width='2'/%3E%3Crect x='11' y='10' width='4' height='4' fill='%23ffb020'/%3E%3C/svg%3E">
+<title>TrackAssist — N1-02A</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='11' height='9' rx='1.5' fill='none' stroke='%23f59e0b' stroke-width='2'/%3E%3Crect x='11' y='10' width='4' height='4' fill='%23f59e0b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header class="top">
+<<<<<<< HEAD
   <div class="brand"><span class="mark" aria-hidden="true"></span><h1>trackassist</h1><span class="proj">N1-02A</span></div>
   <nav class="tabs" role="tablist" aria-label="Màn hình">
     <button role="tab" id="tab-btn-clips" data-tab="clips" aria-controls="tab-clips">Clip</button>
@@ -25,10 +26,61 @@
       <p class="hint" id="clips-hint">Đang đọc trạng thái clip…</p>
       <div class="actions">
         <button class="btn primary" id="add-toggle" aria-expanded="false" aria-controls="add-panel">Thêm dữ liệu</button>
+=======
+  <div class="top-inner">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div class="brand-text">
+        <h1>TrackAssist</h1>
+        <span class="proj">Dự án N1-02A</span>
       </div>
     </div>
+
+    <nav class="tabs" role="tablist" aria-label="Chuyển màn hình">
+      <button type="button" role="tab" id="tab-btn-clips" data-tab="clips" aria-controls="tab-clips" aria-selected="true">
+        Clip
+        <span class="tab-count" id="tab-clips-count" hidden>0</span>
+      </button>
+      <button type="button" role="tab" id="tab-btn-timer" data-tab="timer" aria-controls="tab-timer" aria-selected="false">
+        Bấm giờ
+        <span id="tab-live" class="tab-live" hidden></span>
+      </button>
+    </nav>
+
+    <label class="who" id="who-box">
+      <span class="who-label">Người thực hiện</span>
+      <select id="person" aria-label="Chọn người thực hiện">
+        <option value="">Chọn người…</option>
+      </select>
+    </label>
+  </div>
+</header>
+
+<div class="env-bar" id="env" aria-live="polite">
+  <span class="env-pill">Đang kiểm tra dữ liệu và kết nối CVAT…</span>
+</div>
+
+<main>
+  <section id="tab-clips" role="tabpanel" aria-labelledby="tab-btn-clips">
+    <div class="kpi-grid" id="clip-kpis" aria-label="Tổng quan trạng thái clip"></div>
+
+    <div class="control-bar">
+      <div class="filter-group" id="clip-filters" role="group" aria-label="Lọc clip theo trạng thái"></div>
+      <div class="control-right">
+        <label class="search-box">
+          <span class="sr-only">Tìm kiếm clip</span>
+          <input type="search" id="clip-search" placeholder="Tìm mã clip, tên nguồn…" autocomplete="off">
+        </label>
+        <button type="button" class="btn primary" id="add-toggle" aria-expanded="false" aria-controls="add-panel">
+          + Thêm dữ liệu
+        </button>
+>>>>>>> d7b4eb8 (update UI)
+      </div>
+    </div>
+
     <form class="panel add-panel" id="add-panel" hidden>
       <div class="add-head">
+<<<<<<< HEAD
         <h2>Thêm video hoặc bộ ảnh của bạn</h2>
         <p class="note">Không có GT, nên chỉ đo thời gian và số thao tác. Không tính vào báo cáo.</p>
       </div>
@@ -54,16 +106,130 @@
       <div class="progress" id="add-progress" hidden><i></i></div>
       <div class="add-actions">
         <button class="btn primary" id="add-go" type="submit" disabled>Thêm và đẩy lên CVAT</button>
+=======
+        <div>
+          <h2>Thêm video hoặc bộ ảnh mới</h2>
+          <p class="note">Tạo clip thử nghiệm (mã U01, U02…) từ tệp trên máy. Dữ liệu tự thêm không có nhãn chuẩn (GT) nên không tính MOTA và không ghi vào phiên đo thí nghiệm.</p>
+        </div>
+>>>>>>> d7b4eb8 (update UI)
         <button class="btn quiet" id="add-close" type="button">Đóng</button>
+      </div>
+
+      <div class="add-steps">
+        <div class="add-step">
+          <div class="step-badge">1</div>
+          <div class="step-body">
+            <h3>Chọn hoặc kéo thả tệp</h3>
+            <label class="drop" id="drop" for="add-file">
+              <input type="file" id="add-file" accept=".mp4,.mov,.avi,.mkv,.webm,.m4v,.zip">
+              <span class="drop-main" id="drop-main">Kéo thả tệp vào đây, hoặc bấm để chọn tệp</span>
+              <span class="drop-sub" id="drop-sub">Hỗ trợ video (.mp4, .mov, .avi, .mkv, .webm, .m4v) hoặc tệp .zip chứa ảnh (.jpg, .png) — tối đa 4 GB</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="add-step">
+          <div class="step-badge">2</div>
+          <div class="step-body">
+            <h3>Tên hiển thị và thông số cắt/lấy ảnh</h3>
+            <div class="add-grid">
+              <label class="field field-wide">
+                <span>Tên hiển thị</span>
+                <input id="add-name" maxlength="80" placeholder="Ví dụ: Ngã tư Láng Hạ">
+              </label>
+              <label class="field" data-kind="video">
+                <span>Bắt đầu (giây)</span>
+                <input id="add-start" type="number" min="0" step="0.5" value="0">
+              </label>
+              <label class="field" data-kind="video">
+                <span>Độ dài (giây, 1–600)</span>
+                <input id="add-duration" type="number" min="1" max="600" step="1" value="10">
+              </label>
+              <label class="field" data-kind="video">
+                <span>Số ảnh/giây (1–30)</span>
+                <input id="add-fps" type="number" min="1" max="30" step="1" value="5">
+              </label>
+              <label class="field" data-kind="images" hidden>
+                <span>Lấy tối đa (1–600 ảnh)</span>
+                <input id="add-max" type="number" min="1" max="600" step="1" value="300">
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="add-step">
+          <div class="step-badge">3</div>
+          <div class="step-body">
+            <h3>Tóm tắt lựa chọn và tự động xử lý</h3>
+            <div class="summary-box" id="add-summary" aria-live="polite">Chọn một tệp video hoặc .zip để xem trước số ảnh dự kiến.</div>
+            <label class="auto">
+              <input type="checkbox" id="add-auto" checked>
+              <span>
+                <strong>Tự chạy pipeline (Track → Dọn dẹp → QC) rồi đẩy lên CVAT</strong>
+                <small>Tạo sẵn task bản nháp trên CVAT cho người đang chọn và tự mở tab mới khi hoàn tất.</small>
+              </span>
+            </label>
+            <div class="inline-alert warn" id="add-warn" hidden></div>
+            <div class="upload-status" id="add-progress-wrap" hidden>
+              <div class="upload-status-row">
+                <span id="add-progress-label">Đang tải lên…</span>
+                <span id="add-progress-pct">0%</span>
+              </div>
+              <div class="progress" id="add-progress"><i></i></div>
+            </div>
+            <div class="add-actions">
+              <button class="btn primary" id="add-go" type="submit" disabled>Thêm và đẩy lên CVAT</button>
+              <button class="btn" id="add-reset" type="button">Xoá lựa chọn</button>
+            </div>
+          </div>
+        </div>
       </div>
     </form>
 
+<<<<<<< HEAD
     <div class="table-wrap">
       <table>
         <thead id="clip-head"><tr><th>Clip</th><th>Các bước của tool</th><th></th></tr></thead>
         <tbody id="clip-rows"></tbody>
+=======
+    <div class="table-wrap" id="clips-table-wrap">
+      <table class="clips-table">
+        <thead>
+          <tr>
+            <th>Clip &amp; Nguồn</th>
+            <th>Phiên &amp; Export</th>
+            <th>Pipeline (Chuẩn bị → Track → Dọn dẹp → QC)</th>
+            <th>Kết quả &amp; CVAT</th>
+            <th>Hành động</th>
+          </tr>
+        </thead>
+        <tbody id="clip-rows">
+          <tr><td colspan="5" class="empty">Đang tải danh sách clip…</td></tr>
+        </tbody>
+>>>>>>> d7b4eb8 (update UI)
       </table>
     </div>
+
+    <section class="panel global-panel" aria-labelledby="global-heading">
+      <div class="global-info">
+        <h2 id="global-heading">Thống kê &amp; Báo cáo toàn cục</h2>
+        <p class="hint" id="clips-hint">Đang đọc trạng thái dữ liệu…</p>
+      </div>
+      <div class="global-actions">
+        <div class="global-item">
+          <button type="button" class="btn" data-global="stats" title="Chạy lệnh: trackassist stats">Thống kê nhãn BDD100K</button>
+          <span class="global-desc">Tìm đoạn 50 frame nhiều track (cần DATA_ROOT)</span>
+        </div>
+        <div class="global-item">
+          <button type="button" class="btn" data-global="eval" title="Chạy lệnh: trackassist eval">Đánh giá mọi export</button>
+          <span class="global-desc">Tính MOTA, IDF1, IDSW &amp; số thao tác từ exports/</span>
+        </div>
+        <div class="global-item">
+          <button type="button" class="btn" data-global="report" title="Chạy lệnh: trackassist report">Lập báo cáo</button>
+          <span class="global-desc">Tổng hợp bảng &amp; biểu đồ ra report/results.html</span>
+        </div>
+      </div>
+    </section>
   </section>
 
   <section id="tab-results" role="tabpanel" aria-labelledby="tab-btn-results" hidden>
@@ -97,18 +263,46 @@
 
   <section id="tab-timer" role="tabpanel" aria-labelledby="tab-btn-timer" hidden>
     <div class="timer-grid">
-      <div class="panel" id="timer-left"></div>
+      <div class="panel" id="timer-left">
+        <p class="empty">Đang đọc trạng thái bấm giờ…</p>
+      </div>
+
       <div class="clock" id="clock">
-        <div class="clock-session" id="clock-session">Chưa bấm giờ</div>
+        <div class="clock-top">
+          <span class="clock-badge" id="clock-badge">Chưa bắt đầu</span>
+          <div class="clock-session" id="clock-session">Chưa có phiên đang chạy</div>
+        </div>
+
         <div class="digits" id="digits" role="timer" aria-live="off">00:00:00</div>
+<<<<<<< HEAD
         <div class="clock-sub" id="clock-sub"></div>
         <div class="limit" id="limit" aria-hidden="true"><i></i></div>
         <div class="limit-scale" aria-hidden="true"><span>0</span><span>30 phút</span><span>60 phút</span></div>
         <div class="alert" id="clock-alert" hidden></div>
+=======
+        <div class="clock-sub" id="clock-sub">Thời gian làm việc thực tế (đã trừ lúc nghỉ).</div>
+
+        <div class="limit-block">
+          <div class="limit-header">
+            <span>Tiến độ giới hạn phiên</span>
+            <span id="limit-pct">0 / 60 phút</span>
+          </div>
+          <div class="limit" id="limit" aria-hidden="true"><i></i></div>
+          <div class="limit-scale" aria-hidden="true">
+            <span>0 phút</span>
+            <span>30 phút</span>
+            <span class="limit-warn-tick">55 phút (cảnh báo)</span>
+            <span>60 phút (tối đa)</span>
+          </div>
+        </div>
+
+        <div class="alert" id="clock-alert" role="alert" hidden></div>
+>>>>>>> d7b4eb8 (update UI)
         <div class="clock-actions" id="clock-actions"></div>
       </div>
     </div>
 
+<<<<<<< HEAD
     <div class="toolbar">
       <h2>Timesheet</h2>
       <div class="actions">
@@ -134,9 +328,54 @@
     <span class="job-time" id="job-time"></span>
     <button class="btn quiet" id="job-toggle" aria-expanded="false">Mở log</button>
     <button class="btn quiet" id="job-close" hidden>Ẩn</button>
+=======
+    <section class="ts-section" aria-labelledby="ts-heading">
+      <div class="ts-head">
+        <h2 id="ts-heading">Lịch sử Timesheet</h2>
+        <span class="ts-summary" id="ts-summary"></span>
+      </div>
+      <div id="ts-problems"></div>
+      <div class="table-wrap">
+        <table class="ts-table">
+          <thead>
+            <tr>
+              <th>Clip</th>
+              <th>Người</th>
+              <th>Điều kiện</th>
+              <th>Bắt đầu</th>
+              <th>Kết thúc</th>
+              <th class="num">Nghỉ (phút)</th>
+              <th class="num">Làm (phút)</th>
+              <th>Trạng thái</th>
+              <th>Ghi chú</th>
+            </tr>
+          </thead>
+          <tbody id="ts-rows">
+            <tr><td colspan="9" class="empty">Đang tải timesheet…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+</main>
+
+<aside class="job" id="job" hidden aria-label="Tiến trình tác vụ">
+  <div class="job-head">
+    <span class="job-state" id="job-state">Đang chạy</span>
+    <div class="job-meta">
+      <strong id="job-title"></strong>
+      <span class="job-step" id="job-step" hidden></span>
+    </div>
+    <span class="job-time" id="job-time"></span>
+    <div class="job-controls">
+      <button type="button" class="btn quiet" id="job-toggle" aria-expanded="true" aria-controls="job-log">Thu gọn log</button>
+      <button type="button" class="btn quiet" id="job-close" hidden aria-label="Đóng thanh tác vụ">Đóng</button>
+    </div>
+>>>>>>> d7b4eb8 (update UI)
   </div>
   <pre id="job-log"></pre>
 </aside>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="/static/app.js"></script>
 </body>

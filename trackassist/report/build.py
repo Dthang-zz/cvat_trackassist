@@ -101,7 +101,13 @@ def paired_table(rows: list[dict]) -> list[dict]:
         b, p = by[clip].get("baseline"), by[clip].get("pilot")
         if not (b and p):
             continue
+<<<<<<< HEAD
         row = {"clip_id": clip}
+=======
+        if b.get("xong") is not True or p.get("xong") is not True:
+            continue
+        row = {"clip_id": clip, "nguoi_baseline": b["nguoi"], "nguoi_pilot": p["nguoi"]}
+>>>>>>> d7b4eb8 (update UI)
         for key, _, _ in METRICS:
             bv, pv = _f(b.get(key)), _f(p.get(key))
             row[f"{key}_baseline"] = bv
@@ -155,7 +161,7 @@ def _fmt(v, key="", pct=False):
 
 def to_markdown(pairs, summary, practice, problems, sessions=None) -> str:
     lines = ["# Kết quả baseline vs pilot", ""]
-    lines.append(f"{len(pairs)} cặp clip. Mỗi ô: baseline → pilot (chênh lệch %). Dòng cuối là trung vị.")
+    lines.append(f"{len(pairs)} cặp clip có đủ hai phiên hoàn thành. Phiên chưa hoàn tất vẫn được giữ ở bảng từng phiên, nhưng không được tính vào so sánh theo cặp. Mỗi ô: baseline → pilot (chênh lệch %). Dòng cuối là trung vị.")
     lines.append("")
     head = "| Clip | " + " | ".join(label for _, label, _ in METRICS) + " |"
     lines += [head, "|" + "---|" * (len(METRICS) + 1)]

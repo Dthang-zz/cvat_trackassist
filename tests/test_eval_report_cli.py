@@ -1,10 +1,12 @@
 import csv
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from trackassist.cli import main
+from trackassist.cli import c00_calibration_status, cmd_cvat, main
+from trackassist.cvat import client as cvat_client
 from trackassist.eval.edits import count_baseline, count_pilot
 from trackassist.eval.effort import estimate_effort
 from trackassist.eval.mot_metrics import evaluate
@@ -225,6 +227,98 @@ def test_report_baseline_only_lists_sessions(tmp_path):
     assert res["pairs"] == 0 and res["sessions"] == 2
     md = (tmp_path / "report" / "results.md").read_text(encoding="utf-8")
     assert "## Từng phiên" in md
+<<<<<<< HEAD
     assert "| C01 | baseline | có | 40 | 100 | 2 | 0.800 | 0.750 |" in md
     assert "| **Trung vị baseline** | n = 2 | | 45 | 110 |" in md
     assert any(p.startswith("C02 baseline: có dòng timesheet") for p in res["problems"])
+=======
+    assert "| C01 | TV1 | baseline | có | 40 | 100 | 2 | 0.800 | 0.750 |" in md
+    assert "| **Trung vị baseline** | n = 2 | | | 45 | 110 |" in md
+    assert any(p.startswith("C02 TV2 baseline: có dòng timesheet") for p in res["problems"])
+
+
+def test_report_excludes_unfinished_pair_from_summary(tmp_path):
+    sess = tmp_path / "sessions.csv"
+    rows = [
+        {"clip_id": "C01", "nguoi": "TV1", "dieu_kien": "baseline", "edits_total": 100, "num_switches": 2, "mota": 0.8, "idf1": 0.8},
+        {"clip_id": "C01", "nguoi": "TV2", "dieu_kien": "pilot", "edits_total": 20, "num_switches": 1, "mota": 0.79, "idf1": 0.79},
+    ]
+    with sess.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    ts = tmp_path / "ts.csv"
+    ts.write_text(
+        "clip_id,nguoi,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
+        "C01,TV1,baseline,14:00,14:30,0,1,\n"
+        "C01,TV2,pilot,15:00,15:10,0,0,task còn dở\n",
+        encoding="utf-8",
+    )
+
+    res = build_report(sess, ts, tmp_path / "results", tmp_path / "report", {"time_reduction": 0.3, "edit_reduction": 0.5, "quality_drop": 0.02})
+
+    assert res["pairs"] == 0
+    assert not any("Thời gian/chuỗi" in name for name, _ in res["checks"])
+    md = (tmp_path / "report" / "results.md").read_text(encoding="utf-8")
+    assert "0 cặp clip có đủ hai phiên hoàn thành" in md
+    assert "| C01 | TV2 | pilot | chưa | 10 | 20 | 1 | 0.790 | 0.790 |" in md
+
+
+def test_doctor_requires_three_completed_c00_sessions(tmp_path):
+    exports = tmp_path / "exports"
+    exports.mkdir()
+    timesheet = tmp_path / "timesheet.csv"
+    timesheet.write_text(
+        "clip_id,nguoi,dieu_kien,bat_dau,ket_thuc,phut_nghi,xong,ghi_chu\n"
+        "C00,TV1,hieu_chuan,14:00,14:30,0,1,\n"
+        "C00,TV2,hieu_chuan,14:00,14:30,0,1,\n"
+        "C00,TV3,hieu_chuan,14:00,14:30,0,0,unfinished\n",
+        encoding="utf-8",
+    )
+    for person in ("TV1", "TV2", "TV3"):
+        with zipfile.ZipFile(exports / f"C00_hieu_chuan_{person}.zip", "w") as archive:
+            archive.writestr("annotations.xml", "<annotations />")
+
+    ready, detail = c00_calibration_status(exports, timesheet)
+    assert not ready
+    assert "TV3" in detail
+
+    timesheet.write_text(timesheet.read_text(encoding="utf-8").replace(",0,unfinished", ",1,done"), encoding="utf-8")
+    ready, detail = c00_calibration_status(exports, timesheet)
+    assert ready
+    assert "3/3" in detail
+
+    with timesheet.open("a", encoding="utf-8") as fh:
+        fh.write("C00,TV1,hieu_chuan,14:00,14:30,0,0,duplicate\n")
+    ready, detail = c00_calibration_status(exports, timesheet)
+    assert not ready
+    assert "TV1" in detail
+
+
+def test_cvat_push_can_start_local_measurement_with_c00_warning(tmp_path, monkeypatch, capsys):
+    runs = tmp_path / "runs"
+    images = runs / "C01" / "images"
+    images.mkdir(parents=True)
+    (images / "000000.jpg").write_bytes(b"image")
+    (runs / "C01" / "pre.xml").write_text("<annotations />", encoding="utf-8")
+    cfg = {
+        "paths": {
+            "runs": str(runs),
+            "exports": str(tmp_path / "exports"),
+            "timesheet": str(tmp_path / "timesheet.csv"),
+        },
+        "cvat": {"image_quality": 95},
+    }
+    monkeypatch.setattr(
+        cvat_client,
+        "push",
+        lambda images, name, annotations_xml=None, image_quality=95: {"task_id": 1, "job_id": 2, "url": f"http://localhost/{name}"},
+    )
+
+    for condition in ("baseline", "pilot"):
+        args = SimpleNamespace(action="push", clip="C01", condition=condition, person="TV1", xml=None)
+        cmd_cvat(args, cfg)
+        output = capsys.readouterr().out
+        assert "CẢNH BÁO" in output
+        assert "Đã tạo" in output
+>>>>>>> d7b4eb8 (update UI)

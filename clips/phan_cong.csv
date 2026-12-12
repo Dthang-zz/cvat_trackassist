@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 clip_id,dieu_kien
 C00,hieu_chuan
 C01,baseline
@@ -15,3 +16,26 @@ C06,pilot
 K01,doi_chung
 K02,doi_chung
 K03,doi_chung
+=======
+clip_id,dieu_kien,nguoi
+C00,hieu_chuan,TV1
+C00,hieu_chuan,TV2
+C00,hieu_chuan,TV3
+C01,baseline,TV1
+C02,baseline,TV2
+C03,baseline,TV3
+C04,baseline,TV1
+C05,baseline,TV2
+C06,baseline,TV3
+C01,pilot,TV2
+C02,pilot,TV3
+C03,pilot,TV1
+C04,pilot,TV3
+C05,pilot,TV1
+C06,pilot,TV2
+K01,doi_chung,TV1
+K02,doi_chung,TV2
+K03,doi_chung,TV3
+S01,baseline,TV1
+S01,pilot,TV1
+>>>>>>> d7b4eb8 (update UI)

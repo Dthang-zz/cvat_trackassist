@@ -36,6 +36,24 @@ trackassist eval --machine --clip S01      # results/machine.csv
 trackassist viz S01 --stage pre            # runs/S01/viz_pre.mp4
 ```
 
+## Phạm vi dữ liệu thí nghiệm
+
+Bộ dữ liệu chính là BDD100K MOT 2020 (`val`). Vai trò và danh sách clip đã chọn, cùng thứ tự bắt đầu thí nghiệm, được ghi tại [report/experiment_data_scope.md](report/experiment_data_scope.md). Ảnh và ground truth phải được cung cấp qua `DATA_ROOT`, không lưu trong Git.
+
+Hiện ba task hiệu chuẩn C00 chưa có export/timesheet đồng bộ vào repo; người dùng cho biết các phiên nằm trên CVAT của lead. Xem [trạng thái C00](report/C00_calibration_status.md) và [sẵn sàng pilot](report/pilot_readiness.md). Chưa có kết quả người gán hoặc phần trăm tiết kiệm thời gian. `trackassist doctor` báo thiếu C00; `cvat push` in cảnh báo nhưng cho phép chạy pilot local theo yêu cầu. Kết quả sẽ là sơ bộ đến khi đối chiếu guideline với C00.
+
+Task baseline/pilot local C01–C06 cùng machine-vs-GT trước sửa: [report/local_experiment_status.md](report/local_experiment_status.md). Giao diện bấm giờ: <http://127.0.0.1:8765/>.
+
+### Pilot end-to-end với GT công khai
+
+Workspace hiện có thêm pilot SVMOT held-out test, 50 frame từ `seq_23_morning`, kèm ground truth cục bộ. Chạy lại quy trình idempotent (fetch sample nếu thiếu, track/refine/QC/eval, chuẩn bị baseline/pilot trên CVAT, sinh báo cáo):
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_svmot_pilot.ps1
+```
+
+Mở [protocol thí nghiệm SVMOT](report/svmot_experiment_protocol.md), [báo cáo số liệu](results/svmot_S01/report.md) và [biểu đồ](results/svmot_S01/stage_comparison.png). Hai task CVAT được phân công trong `clips/phan_cong.csv`; baseline cần làm trước pilot. Kết quả hiện tại mới là số liệu pipeline trên GT, chưa có thời gian gán nhãn của người dùng.
+
 ## Cài đầy đủ
 
 ```bash
@@ -43,6 +61,8 @@ pip install -r requirements.txt -r requirements-track.txt   # thêm ultralytics,
 pip install -e .                                            # có lệnh `trackassist`
 cp .env.example .env                                        # điền DATA_ROOT và tài khoản CVAT local
 ```
+
+CVAT có thể đăng nhập bằng PAT qua `CVAT_TOKEN` trong `.env` (ưu tiên), hoặc `CVAT_USER` + `CVAT_PASSWORD`. Không ghi PAT vào `.env.example` hay commit Git.
 
 `DATA_ROOT` trỏ tới thư mục BDD100K trên ổ chung của nhóm, trong đó có `images/track/val/` và `labels/box_track_20/val/`. Ảnh và nhãn **không** lên git.
 
@@ -68,6 +88,7 @@ Thư mục [`extension/`](extension/) là extension Chrome/Edge chạy **không 
 
 | Lệnh | Việc | Chủ |
 |---|---|---|
+| `trackassist doctor [--clip C00 T01 ...]` | Kiểm tra DATA_ROOT, ảnh + nhãn theo clip, artefact tune/đánh giá, final config, guideline, CVAT và trạng thái C00 | — |
 | `trackassist stats` | Thống kê 200 video val; liệt kê cửa sổ 50 frame có 8–20 track và có che/ra-vào khung (`results/stats_val.csv`, `results/candidate_windows.csv`) | TV1 |
 | `trackassist prepare [--clip C01 ...]` | Cắt clip theo `clips/clips.csv`, chép ảnh, đổi GT sang `gt.json` + MOT `gt/gt.txt`, lưu vùng bỏ qua | TV1 |
 | `trackassist track C01 ...` | YOLO + tracker → `runs/C01/raw.json` | TV2 |
@@ -88,6 +109,8 @@ Thư mục [`extension/`](extension/) là extension Chrome/Edge chạy **không 
 Mọi lệnh nhận `--config configs/final.yaml` để ghi đè `configs/default.yaml`. Mỗi lần `track`/`refine` ghi `run_*.json` (config, commit git, thời gian chạy).
 
 ## Luồng một clip pilot
+
+Luồng dưới đây có thể chạy local theo yêu cầu hiện tại. Nếu C00 chưa đồng bộ từ CVAT của lead, CLI in cảnh báo; ghi nhận lượt chạy là sơ bộ và không chốt guideline cuối cho đến khi C00 được đối chiếu.
 
 ```bash
 trackassist prepare --clip C01

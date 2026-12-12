@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Chốt sau W3-01 (dò tham số trên T01–T02, 07/12/2026), đóng băng ở tag v0.9-pilot (W3-02).
 # Chỉ ghi những khoá khác default.yaml.
 # Luật chọn: est_total thấp nhất, hoà thì IDF1 cao hơn (results/sweep.csv, 486 tổ hợp).
@@ -9,3 +10,92 @@ refine:
     min_score: 0.15
   stitch:
     max_center_dist: 0.0   # chỉ nối khi box dự đoán chồng box đầu mảnh sau (xem report/W2_smoke_S01.md)
+=======
+# Cấu hình pilot khóa ngày 10/12/2026.
+# Giữ bộ default sau 81 tổ hợp refine trên T01–T02: ba ứng viên đạt ngưỡng
+# chất lượng/IDSW có cùng công sửa ước lượng; chưa có căn cứ đo để thay default.
+# Chưa sweep đầy đủ model/tracker; cố định CPU để tái lập. Hiệu chuẩn người C00 còn chờ.
+
+
+paths:
+  runs: runs              # đầu ra theo clip: runs/<clip>/...
+  exports: exports        # file xuất từ CVAT: <clip>_<dieu_kien>_<nguoi>.zip
+  results: results
+  clips_csv: clips/clips.csv
+  phan_cong: clips/phan_cong.csv   # ai làm phiên nào (bảng Thiết kế thí nghiệm)
+  timesheet: logs/timesheet.csv
+  uploads: data/uploads     # file tải lên qua nút Thêm dữ liệu (data/ không lên git)
+
+data:
+  split: val
+  min_box_height: 15      # px; GT thấp hơn thì không gán, không chấm
+
+detector:
+  model: yolo11s.pt       # cỡ n/m dùng cho ablation W4-01
+  conf: 0.1               # thấp để ByteTrack dùng được box điểm thấp
+  nms_iou: 0.7
+  imgsz: 1280
+  device: "cpu"           # Cố định CPU để tái lập lượt chạy
+
+tracker:                  # ghi ra file yaml cho ultralytics
+  tracker_type: bytetrack # hoặc botsort
+  track_high_thresh: 0.25
+  track_low_thresh: 0.1
+  new_track_thresh: 0.25
+  track_buffer: 10        # frame; 10 frame = 2 giây ở 5 fps
+  match_thresh: 0.8
+  fuse_score: true
+
+refine:
+  filter:
+    enabled: true
+    min_box_height: 15
+    min_len: 5            # frame; track ngắn hơn bị bỏ
+    min_score: 0.3        # điểm trung bình tối thiểu
+  stitch:
+    enabled: true
+    max_gap: 10           # frame; nối ID qua khoảng vắng ≤ 10 frame (guideline)
+    min_iou: 0.3
+    max_center_dist: 0.6
+  rider:
+    enabled: true
+    min_overlap: 0.5
+    min_fraction: 0.5
+  fill_gaps:
+    enabled: true
+    max_gap: 3            # khoảng ≤ 3 frame thì nội suy, dài hơn để outside
+    mark_occluded: true
+  sparsify:
+    enabled: true
+    iou_thr: 0.7          # luật Day05: nội suy lệch IoU < 0,7 thì thêm keyframe
+    max_span: 100
+
+qc:
+  jump_ratio: 0.5
+  size_ratio: 1.8
+  overlap_iou: 0.7
+  overlap_min_frames: 3
+  label_purity_min: 0.8
+  score_min: 0.4
+  short_len: 8
+  border_margin: 20
+  fill_report_min: 2       # chỉ báo chỗ máy lấp từ 2 frame trở lên
+
+eval:
+  iou_thr: 0.5
+  same_keyframe_iou: 0.98
+
+cvat:
+  image_quality: 95
+
+import:                   # dữ liệu tự thêm (trackassist import, nút Thêm dữ liệu trên web)
+  fps: 5                  # như BDD100K MOT
+  duration_s: 10          # 10 giây × 5 fps = 50 ảnh, bằng một clip đo
+  max_frames: 300
+  max_width: 1280         # thu nhỏ video lớn hơn 1280 px cho nhẹ CVAT và YOLO
+
+targets:                  # chốt ở buổi họp đầu, không sửa sau khi có số liệu
+  time_reduction: 0.30
+  edit_reduction: 0.50
+  quality_drop: 0.02
+>>>>>>> d7b4eb8 (update UI)
